@@ -1,0 +1,10 @@
+# build trees
+build/
+build-*/
+# large or regenerable inputs (see README: where to get them / how to regenerate)
+data/fieldmaps/*.dat
+data/*.slcio
+data/geometry/*_hits.jsonl
+data/geometry/*.log
+__pycache__/
+*.pyc

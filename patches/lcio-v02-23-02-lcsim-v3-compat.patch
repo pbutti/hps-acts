@@ -1,0 +1,134 @@
+From 03cbda4020b34de4319a3abd524714cf3c0bb7b8 Mon Sep 17 00:00:00 2001
+From: Pierfrancesco Butti <25535240+pbutti@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 18:49:13 +0100
+Subject: [PATCH] Read hps-java (lcsim 4.5) files labelled LCIO v3.0
+
+lcsim 4.5.0 (Java) labels every SIO block as version 3.0, but writes
+- LCParameters without the double section (LCIO <= 2.16 layout),
+- SimTrackerHit without the quality word (<= 2.7 layout),
+- Track without nholes / subdetectorHoleNumbers (<= 2.21 layout),
+- one extra float (bLocal) per TrackState, after the reference point.
+
+No official LCIO 3.0 exists, so treat version >= 3.0 as the lcsim layout:
+skip the double parameters, quality and hole fields, and read and
+discard bLocal. Files written by C++ LCIO are unaffected (they are
+labelled 2.x).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/cpp/include/SIO/LCSIO.h              | 11 +++++++++++
+ src/cpp/src/SIO/SIOLCParameters.cc       |  3 ++-
+ src/cpp/src/SIO/SIOSimTrackHitHandler.cc |  3 ++-
+ src/cpp/src/SIO/SIOTrackHandler.cc       | 11 +++++++++--
+ 4 files changed, 24 insertions(+), 4 deletions(-)
+
+diff --git a/src/cpp/include/SIO/LCSIO.h b/src/cpp/include/SIO/LCSIO.h
+index fc9de1c..2231a6e 100644
+--- a/src/cpp/include/SIO/LCSIO.h
++++ b/src/cpp/include/SIO/LCSIO.h
+@@ -3,6 +3,7 @@
+ 
+ // -- sio headers
+ #include <sio/definitions.h>
++#include <sio/version.h>
+ 
+ namespace SIO {
+ 
+@@ -29,6 +30,16 @@ namespace SIO {
+     static constexpr const char * AccessRecordName  = "LCIORandomAccess" ;
+     static constexpr const char * AccessBlockName   = "LCIORandomAccess" ;
+     static constexpr int          RandomAccessSize  = 136 ;
++
++    /** HPS compatibility: files written by the Java lcsim library (hps-java) tag
++     *  every block as version 3.0, but use the LCIO <= 2.16 layout for
++     *  parameters, no SimTrackerHit quality, no Track hole counts, and one
++     *  extra float (bLocal) per TrackState. No official LCIO 3.0 exists, so
++     *  version >= 3.0 identifies such files.
++     */
++    static bool isLcsimV3( sio::version_type versionID ) {
++      return SIO_VERSION_MAJOR( versionID ) >= 3 ;
++    }
+     static constexpr const char * IndexRecordName   = "LCIOIndex" ;
+     static constexpr const char * IndexBlockName    = "LCIOIndex" ;
+ 
+diff --git a/src/cpp/src/SIO/SIOLCParameters.cc b/src/cpp/src/SIO/SIOLCParameters.cc
+index 288aefc..f3c2070 100644
+--- a/src/cpp/src/SIO/SIOLCParameters.cc
++++ b/src/cpp/src/SIO/SIOLCParameters.cc
+@@ -1,4 +1,5 @@
+ #include "SIO/SIOLCParameters.h"
++#include "SIO/LCSIO.h"
+ 
+ // -- sio headers
+ #include <sio/io_device.h>
+@@ -33,7 +34,7 @@ namespace SIO {
+       }
+       params.setValues( key , floatVec ) ;
+     }
+-    if( vers > SIO_VERSION_ENCODE( 2, 16 )   ) {
++    if( vers > SIO_VERSION_ENCODE( 2, 16 ) && ! LCSIO::isLcsimV3( vers ) ) {
+ 
+       int nDoubleParameters ;
+       SIO_DATA( device , &nDoubleParameters , 1 ) ;
+diff --git a/src/cpp/src/SIO/SIOSimTrackHitHandler.cc b/src/cpp/src/SIO/SIOSimTrackHitHandler.cc
+index c85795a..35ae0d9 100644
+--- a/src/cpp/src/SIO/SIOSimTrackHitHandler.cc
++++ b/src/cpp/src/SIO/SIOSimTrackHitHandler.cc
+@@ -1,4 +1,5 @@
+ #include "SIO/SIOSimTrackHitHandler.h"
++#include "SIO/LCSIO.h"
+ 
+ 
+ #include "EVENT/LCIO.h"
+@@ -40,7 +41,7 @@ namespace SIO {
+         SIO_DATA( device ,    &(hit->_pathLength)  , 1 ) ;
+       }
+     }
+-    if( vers > SIO_VERSION_ENCODE( 2, 7 )   ) {
++    if( vers > SIO_VERSION_ENCODE( 2, 7 ) && ! LCSIO::isLcsimV3( vers ) ) {
+       SIO_DATA( device ,  &(hit->_quality) , 1  ) ;
+     }
+     // read the pointer tag in case we want to point to hits
+diff --git a/src/cpp/src/SIO/SIOTrackHandler.cc b/src/cpp/src/SIO/SIOTrackHandler.cc
+index ef71de0..ea32b5b 100644
+--- a/src/cpp/src/SIO/SIOTrackHandler.cc
++++ b/src/cpp/src/SIO/SIOTrackHandler.cc
+@@ -1,4 +1,5 @@
+ #include "SIO/SIOTrackHandler.h"
++#include "SIO/LCSIO.h"
+ 
+ // -- lcio headers
+ #include "EVENT/LCIO.h"
+@@ -44,13 +45,19 @@ namespace SIO {
+       SIO_DATA( device ,  cov  ,  15 ) ;
+       trackstate->setCovMatrix( cov ) ;
+       SIO_DATA( device ,  trackstate->_reference  , 3 ) ;
++      if( LCSIO::isLcsimV3( vers ) ) {
++        // lcsim 4.5 writes the field at the reference point (bLocal); no LCIO
++        // TrackState field holds it -> read and discard
++        float bLocal ;
++        SIO_DATA( device , &bLocal , 1 ) ;
++      }
+       trk->addTrackState( trackstate );
+     }
+     SIO_DATA( device ,  &(trk->_chi2)  , 1 ) ;
+     SIO_DATA( device ,  &(trk->_ndf)  , 1 ) ;
+     SIO_DATA( device ,  &(trk->_dEdx) , 1  ) ;
+     SIO_DATA( device ,  &(trk->_dEdxError) , 1  ) ;
+-    if (vers > SIO_VERSION_ENCODE(2, 21)) {
++    if (vers > SIO_VERSION_ENCODE(2, 21) && ! LCSIO::isLcsimV3( vers )) {
+       SIO_DATA( device ,  &(trk->_nholes) , 1  ) ;
+     }
+     SIO_DATA( device ,  &( trk->_radiusOfInnermostHit ) , 1  ) ;
+@@ -60,7 +67,7 @@ namespace SIO {
+     for( int i=0 ; i<nHitNumbers ; i++ ) {
+       SIO_DATA( device , &(trk->_subdetectorHitNumbers[i] ), 1 ) ;
+     }
+-    if (vers > SIO_VERSION_ENCODE(2, 21)) {
++    if (vers > SIO_VERSION_ENCODE(2, 21) && ! LCSIO::isLcsimV3( vers )) {
+       int nHoleNumbers ;
+       SIO_DATA( device, &nHoleNumbers , 1  ) ;
+       trk->subdetectorHoleNumbers().resize( nHoleNumbers ) ;
+-- 
+2.52.0
+
