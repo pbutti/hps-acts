@@ -81,3 +81,22 @@ if(Python3_Interpreter_FOUND AND EXISTS ${HPSACTS_TEST_SLCIO})
   set_tests_properties(lcio_trackstates_converted PROPERTIES ${_skip}
                        FIXTURES_REQUIRED "lcio_converted;lcsim_trackstates" LABELS "lcio;data")
 endif()
+
+# ACTS propagation vs hps-java's smoothed track states (plan section 3b, "Propagation tests against Java's smoothed
+# states"). Needs the v10-dev geometry, its field map and the fixture written by tools/java_propagation_fixture.cxx
+# (apps target java_propagation_fixture; tests/data/ is gitignored); skipped (exit 77) if one is missing.
+#   build-*/apps/java_propagation_fixture <recon.slcio> tests/data/java_propagation_fixture.txt
+set(HPSACTS_TEST_JAVAPROP_FIXTURE "${PROJECT_SOURCE_DIR}/tests/data/java_propagation_fixture.txt"
+    CACHE FILEPATH "fixture of test_java_propagation (tools/java_propagation_fixture.cxx; skipped if missing)")
+set(_v10_map ${PROJECT_SOURCE_DIR}/data/fieldmaps/334acm3_8kg_corrected_unfolded_scaled_1.06172.dat)
+add_executable(test_java_propagation test_java_propagation.cxx)
+target_link_libraries(test_java_propagation PRIVATE hpsacts Boost::unit_test_framework)
+target_compile_definitions(test_java_propagation PRIVATE BOOST_TEST_DYN_LINK)
+add_test(NAME java_propagation COMMAND test_java_propagation
+         -- --geometry ${_v10}_geometry.json --fieldmap ${_v10_map} --fixture ${HPSACTS_TEST_JAVAPROP_FIXTURE})
+set_tests_properties(java_propagation PROPERTIES ${_skip} SKIP_RETURN_CODE 77 LABELS propagation)
+# the same checks over the whole recon file (known outliers of the full sample allowed, see the test)
+add_test(NAME java_propagation_file COMMAND test_java_propagation
+         -- --geometry ${_v10}_geometry.json --fieldmap ${_v10_map} --slcio ${HPSACTS_TEST_SLCIO}
+            --events ${HPSACTS_TEST_LCIO_EVENTS})
+set_tests_properties(java_propagation_file PROPERTIES ${_skip} SKIP_RETURN_CODE 77 LABELS "propagation;data")
