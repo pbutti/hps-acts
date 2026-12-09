@@ -6,7 +6,10 @@
 // Checks:
 //  1. always: every TrackState is an IMPL::TrackStateImpl; KalmanFullTracks states have a positive covariance
 //     diagonal and 0 < bLocal <= 1 T; per-layer (AtOther) reference points lie inside the SVT along the beam
-//     (tracking frame x_trk); truth tracks have bLocal > 0.
+//     (tracking frame x_trk); truth tracks have bLocal > 0. Location codes follow lcsim
+//     (hpsacts::TrackStateLocation): every KalmanFullTracks track has AtPerigee first, exactly one AtPerigee,
+//     AtTarget, AtFirstHit, AtLastHit and AtCalorimeter, at least one AtOther, AtTarget on the AtPerigee plane
+//     (x_trk), and x_trk(AtFirstHit) < x_trk(AtLastHit) < x_trk(AtCalorimeter).
 //  2. with --reference (dump written by tools/lcsim_trackstate_reference.sh, i.e. read by lcsim itself): every
 //     track and TrackState value (location, 5 parameters, bLocal, cov[15], reference[3], chi2, ndf, nStates) is
 //     bit-identical to what lcsim reads, and both readers see the same set of tracks and states.
@@ -15,6 +18,8 @@
 //          bLocal must then read as 0 and is not compared.
 #define BOOST_TEST_MODULE HpsLcioTrackStates
 #include "TestUtils.h"
+
+#include "hpsacts/HpsTrackStateLocation.h"
 
 #include <EVENT/LCCollection.h>
 #include <EVENT/LCEvent.h>
@@ -33,6 +38,8 @@
 #include <tuple>
 
 namespace T = hpsacts::test;
+using Loc = hpsacts::TrackStateLocation;
+using hpsacts::toLcio;
 
 namespace {
 
@@ -107,7 +114,8 @@ BOOST_AUTO_TEST_CASE(lcio_trackstates) {
   reader->open(slcio);
 
   long seq = 0, nTracks = 0, nStates = 0, nMatched = 0, nMissingInRef = 0;
-  long nBadImpl = 0, nBadDiag = 0, nBadBLocal = 0, nBadRef = 0, nBadTruthB = 0;
+  long nBadImpl = 0, nBadDiag = 0, nBadBLocal = 0, nBadRef = 0, nBadTruthB = 0, nBadLocation = 0,
+       nBadLocationPattern = 0;
   std::map<std::string, long> mismatches;  // field -> count
   auto mismatch = [&](const std::string& field, long n = 1) { mismatches[field] += n; };
 
@@ -121,6 +129,8 @@ BOOST_AUTO_TEST_CASE(lcio_trackstates) {
         auto* trk = static_cast<EVENT::Track*>(col->getElementAt(it));
         const auto& tss = trk->getTrackStates();
         ++nTracks;
+        std::map<int, int> locCount;     // lcsim location code -> number of states
+        std::map<int, float> locRefX;    // lcsim location code -> x_trk of the reference point
         if (haveRef) {
           auto rt = refTracks.find({seq, name, it});
           if (rt == refTracks.end()) {
@@ -135,6 +145,10 @@ BOOST_AUTO_TEST_CASE(lcio_trackstates) {
         for (int is = 0; is < static_cast<int>(tss.size()); ++is) {
           const EVENT::TrackState* ts = tss[is];
           ++nStates;
+          ++locCount[ts->getLocation()];
+          locRefX[ts->getLocation()] = ts->getReferencePoint()[0];
+          if (!hpsacts::trackStateLocationFromLcio(ts->getLocation())) ++nBadLocation;
+          if (is == 0 && !truth && ts->getLocation() != toLcio(Loc::AtPerigee)) ++nBadLocation;
           const auto* impl = dynamic_cast<const IMPL::TrackStateImpl*>(ts);
           if (!impl) { ++nBadImpl; continue; }
           const float bLocal = impl->getBLocal();
@@ -153,7 +167,7 @@ BOOST_AUTO_TEST_CASE(lcio_trackstates) {
               if (!(cov[d] > 0.f)) { ++nBadDiag; break; }
             }
             if (!noBLocal && !(bLocal > 0.f && bLocal <= 1.f)) ++nBadBLocal;
-            if (ts->getLocation() == EVENT::TrackState::AtOther && !(refPt[0] > 20.f && refPt[0] < 1000.f)) ++nBadRef;
+            if (ts->getLocation() == toLcio(Loc::AtOther) && !(refPt[0] > 20.f && refPt[0] < 1000.f)) ++nBadRef;
           }
 
           // 2. bit-identical to lcsim
@@ -177,6 +191,15 @@ BOOST_AUTO_TEST_CASE(lcio_trackstates) {
           ++nMatched;
           refStates.erase(rs);
         }
+        if (!truth) {
+          auto n = [&](Loc l) { return locCount.contains(toLcio(l)) ? locCount.at(toLcio(l)) : 0; };
+          auto x = [&](Loc l) { return locRefX.at(toLcio(l)); };
+          const bool counts = n(Loc::AtPerigee) == 1 && n(Loc::AtTarget) == 1 && n(Loc::AtFirstHit) == 1 &&
+                              n(Loc::AtLastHit) == 1 && n(Loc::AtCalorimeter) == 1 && n(Loc::AtOther) >= 1;
+          if (!counts || x(Loc::AtTarget) != x(Loc::AtPerigee) || !(x(Loc::AtFirstHit) < x(Loc::AtLastHit)) ||
+              !(x(Loc::AtLastHit) < x(Loc::AtCalorimeter)))
+            ++nBadLocationPattern;
+        }
       }
     }
     ++seq;
@@ -191,6 +214,9 @@ BOOST_AUTO_TEST_CASE(lcio_trackstates) {
                                                       : " KalmanFullTracks states with bLocal outside (0, 1] T"));
   BOOST_TEST(nBadRef == 0, nBadRef << " per-layer states with a reference point outside the SVT (x_trk)");
   BOOST_TEST(nBadTruthB == 0, nBadTruthB << " truth track states with bLocal <= 0");
+  BOOST_TEST(nBadLocation == 0, nBadLocation << " states with an unknown location code, or not AtPerigee first");
+  BOOST_TEST(nBadLocationPattern == 0,
+             nBadLocationPattern << " KalmanFullTracks tracks whose locations do not follow the lcsim pattern");
 
   if (haveRef) {
     std::cout << "compared with lcsim: " << nMatched << " track states" << std::endl;

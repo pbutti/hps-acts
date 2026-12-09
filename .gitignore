@@ -10,3 +10,6 @@ __pycache__/
 *.pyc
 # unreleased detector (HPS_Run2021Pass1_v10-dev_14272): keep local only
 data/geometry/*v10-dev*
+# local notes on hps-java bugs: not published (kept out of the public repo)
+docs/hps-java_bugs.md
+docs/hps_java_sistripplane_origin_bug.md
