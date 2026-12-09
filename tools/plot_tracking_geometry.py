@@ -43,6 +43,9 @@ NEUTRAL = "#8a8a8a"  # volumes without sensors (World, Upstream)
 AXIAL, STEREO = SERIES[0], SERIES[1]
 TEXT = "#222222"
 GRID = "#e4e4e4"
+# Beam: from the target (~origin) at BEAM_ANGLE to z_det in the x_det-z_det plane, i.e. y_trk = tan(a) * x_trk.
+# 30.52 mrad = compact constant beam_angle of the 2021 detectors (the SVT is rotated by the same angle).
+BEAM_ANGLE = 0.03052
 
 # axis index -> label, tracking frame
 AX = {0: "x = beam (z$_{det}$) [mm]", 1: "y = bend (x$_{det}$) [mm]", 2: "z = vertical (y$_{det}$) [mm]"}
@@ -145,6 +148,16 @@ def draw_quad(ax, corners, i, j, color, lw=2.0, ls="-", label=None, alpha_fill=0
                          alpha=None, edgecolor=color, lw=lw, ls=ls, label=label))
 
 
+def draw_beam(ax, i, j, x0, x1, label=True):
+    """Beam line in a view with the beam axis horizontal (i = 0): y = tan(a) x in x-y, z = 0 in x-z."""
+    if i != 0:
+        return
+    t = np.tan(BEAM_ANGLE) if j == 1 else 0.0
+    ax.plot([x0, x1], [t * x0, t * x1], color=TEXT, lw=0.9, ls=(0, (6, 3)), zorder=0.5,
+            label=(f"beam ({BEAM_ANGLE * 1e3:.2f} mrad to z$_{{det}}$)" if j == 1 else "beam plane (y$_{det}$ = 0)")
+            if label else None)
+
+
 def fit(ax, lo, hi, i, j, pad=0.04):
     di, dj = hi[i] - lo[i], hi[j] - lo[j]
     ax.set_xlim(lo[i] - pad * di, hi[i] + pad * di)
@@ -163,9 +176,12 @@ def plot_volumes_and_layers(out, volumes, sensors, vws, title):
                      label=lab, fill=vid in vws)
         for s in sensors:
             draw_quad(ax, s["corners"], i, j, vcolor(s["volume"], vws), lw=2.0)
+        draw_beam(ax, i, j, world["lo"][i], world["hi"][i])
         fit(ax, world["lo"], world["hi"], i, j, pad=0.02)
         style(ax, i, j, f"{title} - volumes and sensitive surfaces, {vt}")
     axes[0].legend(loc="center left", bbox_to_anchor=(1.0, -0.1), frameon=False)
+    h = [l for l in axes[1].get_lines() if l.get_label().startswith("beam")]
+    axes[1].legend(handles=h, loc="lower right", frameon=True, framealpha=0.9, edgecolor="none")
     fig.tight_layout()
     fig.savefig(os.path.join(out, "volumes_and_layers.png"), dpi=120, bbox_inches="tight")
     plt.close(fig)
@@ -212,13 +228,14 @@ def plot_layers_for_volume(out, v, volumes, sensors, portals, vws, title):
                       label=f"{key} sensor" if key not in drawn else None)
             drawn.add(key)
         label_sensors(ax, vs, i, j, (hi[i] - lo[i]) + 24, hi[j] - lo[j])
-        ax.axhline(0, color=NEUTRAL, lw=0.8, ls=":")
+        draw_beam(ax, i, j, lo[i] - 12, hi[i] + 12)
         # x: sensors +-12 mm (the volume is much longer, its extent is in the title); transverse: sensors + 15 %
         dj = hi[j] - lo[j]
         ax.set_xlim(lo[i] - 12, hi[i] + 12)
         ax.set_ylim(min(lo[j], 0) - 0.18 * dj, max(hi[j], 0) + 0.18 * dj)
         style(ax, i, j, vt)
-    axes[0].legend(loc="center left", frameon=False)
+    axes[0].legend(loc="best", frameon=True, framealpha=0.9, edgecolor="none")
+    axes[1].legend(loc="best", frameon=True, framealpha=0.9, edgecolor="none")
     axes[2].axis("off")
     axes[2].text(0.0, 0.98, sensor_table(vs), family="monospace", fontsize=9, va="top", color=TEXT,
                  transform=axes[2].transAxes)
@@ -289,8 +306,10 @@ def plot_beamview(out, volumes, sensors, vws, title):
             off = (-1 if s["axial"] else 1) * 0.18 * abs(s["corners"][:, j].max() - s["corners"][:, j].min())
             ax.annotate(f"{s['sensitive']}{'a' if s['axial'] else 's'}", xy=(cen[i], cen[j] + np.sign(cen[j]) * off),
                         fontsize=9, color=TEXT, ha="center", va="center")
-        ax.axhline(0, color=GRID, lw=1)
-        ax.plot([0], [0], marker="+", ms=10, color=TEXT)
+        xb = np.mean([s["center"][0] for s in vs])  # beam position at the mean x of the layer's sensors
+        yb = np.tan(BEAM_ANGLE) * xb
+        ax.axhline(0, color=NEUTRAL, lw=0.8, ls=(0, (6, 3)))
+        ax.plot([yb], [0], marker="+", ms=12, mew=1.6, color=TEXT)
         m = 0.08 * max(hi[i] - lo[i], hi[j] - lo[j])
         ax.set_xlim(min(lo[i], 0) - m, max(hi[i], 0) + m)
         ax.set_ylim(min(lo[j], 0) - m, max(hi[j], 0) + m)
@@ -301,7 +320,8 @@ def plot_beamview(out, volumes, sensors, vws, title):
     leg = list(axes.flat)[n] if n < nrow * ncol else axes.flat[0]
     leg.plot([], [], color=AXIAL, lw=2, label="axial sensor  (label <sen>a)")
     leg.plot([], [], color=STEREO, lw=2, label="stereo sensor (label <sen>s)")
-    leg.plot([], [], color=TEXT, marker="+", ls="", ms=10, label="beam axis (y = z = 0)")
+    leg.plot([], [], color=TEXT, marker="+", ls="", ms=10, label="beam at the layer (y = tan(a) x, z = 0)")
+    leg.plot([], [], color=NEUTRAL, ls=(0, (6, 3)), label="beam plane (z = y$_{det}$ = 0)")
     leg.legend(loc="center", frameon=False, fontsize=12,
                title="<sen> = sensitive id of the geometry id\neach panel zoomed to its own sensors")
     fig.suptitle(f"{title} - sensitive surfaces, beam view (y-z), looking upstream (+x towards the viewer)",
@@ -369,11 +389,15 @@ def write_summary(out, geo, volumes, portals, sensors):
 
 
 def main():
+    global BEAM_ANGLE
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("geometry", help="hps-acts geometry JSON (hps-java SvtGeometryExporter output)")
     ap.add_argument("--outdir", default=None, help="output directory (default: <detector>_geometry_plots)")
+    ap.add_argument("--beam-angle", type=float, default=BEAM_ANGLE,
+                    help="beam angle to z_det in the bend plane [rad] (default: 0.03052, compact beam_angle 2021)")
     a = ap.parse_args()
 
+    BEAM_ANGLE = a.beam_angle
     geo, volumes, portals, sensors = collect(a.geometry)
     title = geo.detector
     out = a.outdir or f"{title}_geometry_plots"
