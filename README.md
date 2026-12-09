@@ -8,7 +8,8 @@ this repository.
 
 - ACTS **v49.0.0** (Core + PluginJson). ACTS 49 requires **C++23**, so this project builds with C++23.
 - LCIO, with the HPS patch (`patches/lcio-v02-23-02-lcsim-v3-compat.patch`) so it can read files written by
-  hps-java/lcsim 4.5 directly.
+  hps-java/lcsim 4.5 directly. It also keeps the field hps-java stores in every TrackState (bLocal):
+  `dynamic_cast<const IMPL::TrackStateImpl*>(trackState)->getBLocal()`.
 - nlohmann_json ≥ 3.11, Eigen, Boost, Python 3 (from LCG_110).
 
 On EL9 with CVMFS, `env.sh` sets everything up: the LCG_110 view (x86_64-el9-gcc14-opt), then ACTS v49 with Python
@@ -44,6 +45,7 @@ ctest --test-dir build-lcg110 --output-on-failure
 | `tools/export_geometry.sh` | runs the hps-java `SvtGeometryExportDriver` (needs the hps-java distribution jar) |
 | `tools/check_geometry_export.py` | cross-checks the exported frames against hit local coordinates written by hps-java |
 | `tools/lcio_dump.cxx`, `tools/lcsim_to_lcio2.py`, `tools/validate_conversion.py` | LCIO reading and conversion checks |
+| `tools/lcsim_trackstate_reference.sh`, `tools/lcsim_reference/` | dumps every Track/TrackState as lcsim reads it; reference for the `lcio_trackstates` test of the patched C++ LCIO reader (`ctest -L lcio`) |
 | `mapping/` (`hpsacts_mapping`) | LCIO strip clusters → ACTS measurements: cellID decoding (`HpsCellId`), hps sensor id → surface (`HpsSensorLookup`), cluster → (geometry id, loc0, var(loc0)) with on-plane and bounds checks (`HpsMeasurementMapper`), LCIO cluster/track reading (`HpsLcioClusters`) |
 | `mapping/mapper_check` | maps every strip cluster of a `.slcio` file onto the exported geometry (or, with `--tracking-geometry`, the ACTS geometry) and checks that the clusters of the hps-java tracks are all mapped |
 | `tests/` | Boost.Test unit tests of the mapper: cellID decoding, synthetic clusters, the v10-dev hits `.jsonl` and `.slcio` (`ctest -L mapper`; the data tests are skipped when the inputs are missing) |

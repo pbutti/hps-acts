@@ -13,7 +13,7 @@ function(hpsacts_add_test name)
   target_compile_definitions(${name} PRIVATE BOOST_TEST_DYN_LINK)
 endfunction()
 
-foreach(t test_cellid test_mapper_synthetic test_mapper_jsonl test_mapper_lcio)
+foreach(t test_cellid test_mapper_synthetic test_mapper_jsonl test_mapper_lcio test_lcio_trackstates)
   hpsacts_add_test(${t})
 endforeach()
 
@@ -46,3 +46,31 @@ add_test(NAME mapper_lcio_pass2fee_mismatch COMMAND test_mapper_lcio
          -- --geometry ${_p2}_geometry.json --hits ${_p2}_hits.jsonl --slcio ${HPSACTS_TEST_SLCIO}
             --events ${HPSACTS_TEST_LCIO_EVENTS} --mismatched 1)
 set_tests_properties(mapper_lcio_pass2fee_mismatch PROPERTIES ${_skip} LABELS "mapper;data")
+
+# Patched C++ LCIO reader vs lcsim on the Track/TrackState records of an hps-java file (bLocal position, cov,
+# reference point). The fixture dumps the tracks as lcsim reads them (needs java, the hps-java distribution jar and
+# the detector in tools/lcsim-cache; skipped otherwise). Without that dump the test still runs its intrinsic checks.
+set(HPSACTS_TEST_DETECTOR HPS_Run2021Pass1_v10-dev_14272 CACHE STRING "detector of HPSACTS_TEST_SLCIO")
+set(HPSACTS_TEST_RUN 14272 CACHE STRING "run number of HPSACTS_TEST_SLCIO")
+set(_lcsim_ref ${CMAKE_CURRENT_BINARY_DIR}/trackstates_lcsim.txt)
+add_test(NAME lcio_trackstates_lcsim_reference
+         COMMAND ${PROJECT_SOURCE_DIR}/tools/lcsim_trackstate_reference.sh ${HPSACTS_TEST_SLCIO}
+                 ${HPSACTS_TEST_DETECTOR} ${HPSACTS_TEST_RUN} ${HPSACTS_TEST_LCIO_EVENTS} ${_lcsim_ref})
+set_tests_properties(lcio_trackstates_lcsim_reference PROPERTIES
+                     SKIP_RETURN_CODE 77 FIXTURES_SETUP lcsim_trackstates LABELS "lcio;data")
+add_test(NAME lcio_trackstates COMMAND test_lcio_trackstates
+         -- --slcio ${HPSACTS_TEST_SLCIO} --reference ${_lcsim_ref} --events ${HPSACTS_TEST_LCIO_EVENTS})
+set_tests_properties(lcio_trackstates PROPERTIES ${_skip}
+                     FIXTURES_REQUIRED lcsim_trackstates LABELS "lcio;data")
+# The same comparison on the file converted to LCIO 2.16 by tools/lcsim_to_lcio2.py (bLocal dropped there).
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND AND EXISTS ${HPSACTS_TEST_SLCIO})
+  set(_converted ${CMAKE_CURRENT_BINARY_DIR}/converted_v216.slcio)
+  add_test(NAME lcio_convert_v216
+           COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/lcsim_to_lcio2.py ${HPSACTS_TEST_SLCIO} ${_converted})
+  set_tests_properties(lcio_convert_v216 PROPERTIES FIXTURES_SETUP lcio_converted LABELS "lcio;data")
+  add_test(NAME lcio_trackstates_converted COMMAND test_lcio_trackstates
+           -- --slcio ${_converted} --reference ${_lcsim_ref} --events ${HPSACTS_TEST_LCIO_EVENTS} --no-blocal 1)
+  set_tests_properties(lcio_trackstates_converted PROPERTIES ${_skip}
+                       FIXTURES_REQUIRED "lcio_converted;lcsim_trackstates" LABELS "lcio;data")
+endif()

@@ -11,8 +11,10 @@ Per-type differences (lcsim writer vs C++ LCIO 2.23 reader):
   * LCParameters (event header + every collection): no double section -> need <= 2.16
   * SimTrackerHit: no 'quality' int                                     -> need <= 2.7
   * Track: lcsim 4.5 writes an extra float per TrackState (bLocal, the field
-    at the reference point) after the reference point. No C++ LCIO version
-    has it -> the word is stripped from each TrackState (value is lost).
+    |B| used for omega) between tanLambda and the covariance matrix
+    (org.lcsim.lcio.SIOTrack.write, version >= 3000). No C++ LCIO version has
+    it -> the word is stripped from each TrackState (value is lost; the
+    patched C++ LCIO reads the original files directly and keeps it).
 Fix: decompress each record, re-stamp every block version (2.16 by default,
 per-type overrides below, chosen from the collection types listed in the
 preceding LCEventHeader record), write back uncompressed (or recompressed with -z).
@@ -53,7 +55,9 @@ def read_header_types(raw):
 
 
 TRBIT_HITS = 31
-TRACKSTATE_WORDS = 1 + 5 + 15 + 3  # location, params, cov, reference point
+# lcsim 4.5 TrackState record: location, 5 params, bLocal, cov[15], reference point[3]
+TRACKSTATE_HEAD_WORDS = 1 + 5  # location, d0 phi omega z0 tanLambda
+TRACKSTATE_TAIL_WORDS = 15 + 3  # cov, reference point
 
 
 def strip_track_blocal(body):
@@ -84,8 +88,9 @@ def strip_track_blocal(body):
         nstates = w[i]
         take(1)
         for _ in range(nstates):
-            take(TRACKSTATE_WORDS)
+            take(TRACKSTATE_HEAD_WORDS)
             i += 1  # drop bLocal
+            take(TRACKSTATE_TAIL_WORDS)
         take(5)  # chi2, ndf, dEdx, dEdxError, radiusOfInnermostHit
         nhn = w[i]
         take(1 + nhn)
