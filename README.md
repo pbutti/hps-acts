@@ -43,6 +43,7 @@ ctest --test-dir build-lcg110 --output-on-failure
 | `apps/field_check` | field map: grid nodes, tracking frame == R·B_det(Rᵀx), B_z on the plateau, lcsim samples (run by `ctest`, skipped if the map is missing) |
 | `apps/acts_smoke` | ACTS + LCIO link and propagation smoke test |
 | `tools/export_geometry.sh` | runs the hps-java `SvtGeometryExportDriver` (needs the hps-java distribution jar) |
+| `tools/plot_tracking_geometry.py` | figures of the Gen3 tracking geometry (Gen3 counterpart of ACTS `GeometryVisualisationAndMaterialHandling.py`): volumes + sensors, per-volume sensors, portals, beam view, 3D view, OBJ dump and a JSON summary with geometry ids |
 | `tools/check_geometry_export.py` | cross-checks the exported frames against hit local coordinates written by hps-java |
 | `tools/lcio_dump.cxx`, `tools/lcsim_to_lcio2.py`, `tools/validate_conversion.py` | LCIO reading and conversion checks |
 | `tools/lcsim_trackstate_reference.sh`, `tools/lcsim_reference/` | dumps every Track/TrackState as lcsim reads it; reference for the `lcio_trackstates` test of the patched C++ LCIO reader (`ctest -L lcio`) |
