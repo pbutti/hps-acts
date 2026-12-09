@@ -1,13 +1,18 @@
 """Synthetic GDML detector built from an hps-acts geometry JSON, for the material workflow unit tests.
 
 Written like the HPS LCDD (detector frame; lcdd_to_gdml.wrap_tracking_frame then rotates it into the tracking
-frame), with known material:
-  * a silicon box per sensor (JSON half lengths, centred at the JSON "center" in the sensor frame, i.e. on the
-    sensor plane, as in the v10-dev LCDD);
-  * optionally a carbon-fibre box of the same u/v size, `cfGap` mm upstream of the silicon (module material that
-    the mapping must put on the sensor);
+frame), with known material. Per sensor a half-module volume <prefix>_volume (vacuum box, prefix = sensor name
+without _sensor0; box x, y, z = sensor u, v, w) placed so that its daughter <prefix>_sensor_volume, the silicon
+(JSON half lengths), is centred at the JSON "center" in the sensor frame, i.e. on the sensor plane. The silicon
+sits at `sensorOffset` (u, v) in the half-module, the other daughters are placed relative to it:
+  * default: a carbon-fibre box of the silicon's u/v size, `cfGap` mm upstream of the silicon (module material
+    that the mapping must put on the sensor);
+  * or `layers`: a list of dicts (material, thickness, hu, hv: half sizes as fractions of the silicon's, du, dv:
+    centre offsets from the silicon as fractions of its half sizes, w: "up" or "down" side of the silicon, gap):
+    partial and off-centre footprints, as the HPS L3/L4 CF and Kapton;
   * optionally an aluminium plate `plateGap` mm downstream of the last sensor (material that must stay off the
     sensors).
+sensor_material_expectation.py reads the half-modules the same way as the real LCDD.
 """
 import json
 import math
@@ -21,6 +26,8 @@ MATERIALS = {  # name: (Z, A [g/mole], density [g/cm3])
     "Silicon": (14, 28.0855, 2.33),
     "CarbonFiber": (6, 12.0107, 1.6),
     "Aluminum": (13, 26.9815, 2.699),
+    "Kapton": (7, 14.0067, 1.43),   # synthetic single-element stand-ins: only the density and X0 matter here
+    "G10": (11, 22.9898, 1.70),
     "Vacuum": (1, 1.00794, 1e-8),
 }
 
@@ -51,8 +58,9 @@ def rotation_from_euler_xyz(x, y, z):
 
 
 def write_gdml(geometryJson, path, cfThickness=0.1, cfGap=0.5, plateThickness=5.0, plateGap=60.0, frame="tracking",
-               shift=None):
-    """Write the synthetic detector; returns a dict with the sensor list and the material constants used.
+               shift=None, layers=None, sensorOffset=(0.0, 0.0)):
+    """Write the synthetic detector; returns a dict with the sensor list, the layers per sensor (absolute, as
+    sensor_material_expectation.sensor_layers reports them) and the material constants used.
 
     shift: {sensor name prefix: (dx, dy, dz) detector frame [mm]} moves those sensors' boxes (sensitivity tests)."""
     spec = json.load(open(geometryJson))
@@ -68,12 +76,20 @@ def write_gdml(geometryJson, path, cfThickness=0.1, cfGap=0.5, plateThickness=5.
     ET.SubElement(solids, "box", name="world_box", x="4000", y="4000", z="4000", lunit="mm")
     placements = []
 
-    def box(name, material, full, centre, M):
-        ET.SubElement(solids, "box", name=name + "_box", x=repr(float(full[0])), y=repr(float(full[1])), z=repr(float(full[2])),
-                      lunit="mm")
+    def volume(name, material, full, daughters=()):
+        ET.SubElement(solids, "box", name=name + "_box", x=repr(float(full[0])), y=repr(float(full[1])),
+                      z=repr(float(full[2])), lunit="mm")
         v = ET.SubElement(structure, "volume", name=name)
         ET.SubElement(v, "materialref", ref=material)
         ET.SubElement(v, "solidref", ref=name + "_box")
+        for dname, pos in daughters:  # unrotated daughters, as in the HPS half-modules
+            pv = ET.SubElement(v, "physvol", name=dname + "_pv")
+            ET.SubElement(pv, "volumeref", ref=dname)
+            ET.SubElement(pv, "position", name=dname + "_pos", x=repr(float(pos[0])), y=repr(float(pos[1])),
+                          z=repr(float(pos[2])), unit="mm")
+
+    def box(name, material, full, centre, M):
+        volume(name, material, full)
         placements.append((name, centre, M))
 
     sensors = []
@@ -91,11 +107,31 @@ def write_gdml(geometryJson, path, cfThickness=0.1, cfGap=0.5, plateThickness=5.
         th = 2 * hw
         down = w if w[2] > 0 else -w  # unit normal pointing downstream (detector z is the beam)
         c = T + np.stack([np.array(s[k], float) for k in ("u", "v", "w")], 1) @ np.array(s["center"], float)
-        box(s["name"] + "_si", "Silicon", (2 * hu, 2 * hv, th), c, M)
-        if cfThickness > 0:
-            box(s["name"] + "_cf", "CarbonFiber", (2 * hu, 2 * hv, cfThickness),
-                c - (0.5 * th + cfGap + 0.5 * cfThickness) * down, M)
-        sensors.append(dict(name=s["name"], thickness=th))
+        sgn = 1.0 if np.dot(w, down) > 0 else -1.0  # +w is downstream?
+        if layers is None:
+            lays = [dict(material="CarbonFiber", thickness=cfThickness, hu=1, hv=1, du=0, dv=0, w="up", gap=cfGap)] \
+                if cfThickness > 0 else []
+        else:
+            lays = layers
+        prefix = s["name"].rsplit("_sensor", 1)[0]
+        ou, ov = sensorOffset
+        daughters = [(prefix + "_sensor_volume", (ou, ov, 0.0))]
+        volume(prefix + "_sensor_volume", "Silicon", (2 * hu, 2 * hv, th))
+        absl = [dict(material="Silicon", thickness=th, hu=hu, hv=hv, du=0.0, dv=0.0, dw=0.0)]
+        ext = [hu + abs(ou), hv + abs(ov), th / 2]
+        for k, l in enumerate(lays):
+            lhu, lhv, du, dv = l["hu"] * hu, l["hv"] * hv, l["du"] * hu, l["dv"] * hv
+            dw = (0.5 * th + l.get("gap", 0.0) + 0.5 * l["thickness"]) * (-sgn if l["w"] == "up" else sgn)
+            name = f"{prefix}_layer{k}_volume"
+            volume(name, l["material"], (2 * lhu, 2 * lhv, l["thickness"]))
+            daughters.append((name, (ou + du, ov + dv, dw)))
+            absl.append(dict(material=l["material"], thickness=l["thickness"], hu=lhu, hv=lhv, du=du, dv=dv, dw=dw))
+            ext = [max(ext[0], abs(ou + du) + lhu), max(ext[1], abs(ov + dv) + lhv),
+                   max(ext[2], abs(dw) + l["thickness"] / 2)]
+        # the half-module, placed so that the silicon centre is at c
+        volume(prefix + "_volume", "Vacuum", [2 * e + 0.01 for e in ext], daughters)
+        placements.append((prefix + "_volume", c - M @ np.array([ou, ov, 0.0]), M))
+        sensors.append(dict(name=s["name"], thickness=th, layers=absl))
         zmax = max(zmax, T[2])
     if plateThickness > 0:
         box("support_plate", "Aluminum", (600.0, 600.0, plateThickness),

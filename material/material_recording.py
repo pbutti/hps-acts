@@ -11,6 +11,11 @@ hps-acts tracking geometry: x along the beam, B along z. The ACTS particle gener
 directly: phi is the azimuth in the bend plane and eta = asinh(tan(lambda)).
 
 usage: material_recording.py -i detector.gdml -o geant4_material_tracks.root [-n events] [-t tracks/event]
+                             [--sensor-rays --geometry geometry.json]
+
+--sensor-rays: instead of one ray cone over the acceptance, -t rays per event aimed at each sensor of the hps-acts
+geometry (hps_material.sensorRayBoxes), for the per-sensor checks; material_validation.py with the same options
+and --seed gives the identical rays.
 """
 import argparse
 
@@ -26,10 +31,10 @@ import hps_material as hm
 def addMaterialRecording(s, detector, tracksPerEvent=1000, vertex=hm.TARGET_TRK, phiRange=hm.PHI_RANGE,
                          tanLambdaRange=hm.TANL_RANGE, seed=228, outputFile="geant4_material_tracks.root",
                          collection="material_tracks", excludeMaterials=hm.EXCLUDE_MATERIALS,
-                         loglevel=acts.logging.INFO):
+                         loglevel=acts.logging.INFO, boxes=None):
     rnd = RandomNumbers(seed=seed)
     particles = hm.addRayGenerator(s, rnd, tracksPerEvent=tracksPerEvent, vertex=vertex, phiRange=phiRange,
-                                   tanLambdaRange=tanLambdaRange, loglevel=loglevel)
+                                   tanLambdaRange=tanLambdaRange, loglevel=loglevel, boxes=boxes)
     s.addAlgorithm(acts.examples.geant4.Geant4MaterialRecording(
         level=loglevel,
         detector=detector,
@@ -63,13 +68,20 @@ def main():
     p.add_argument("--phi-range", type=float, nargs=2, default=hm.PHI_RANGE, metavar=("LO", "HI"), help="rad")
     p.add_argument("--tanl-range", type=float, nargs=2, default=hm.TANL_RANGE, metavar=("LO", "HI"))
     p.add_argument("--seed", type=int, default=228)
+    p.add_argument("--sensor-rays", action="store_true", help="-t rays per event aimed at each sensor (needs --geometry)")
+    p.add_argument("--geometry", help="hps-acts geometry JSON (for --sensor-rays)")
     a = p.parse_args()
+    boxes = None
+    if a.sensor_rays:
+        if not a.geometry:
+            p.error("--sensor-rays needs --geometry")
+        boxes = [(ph, tl) for _, ph, tl in hm.sensorRayBoxes(hm.buildTrackingGeometry(a.geometry), tuple(a.vertex))]
 
     detector = acts.examples.geant4.GdmlDetector(path=a.input)
     s = acts.examples.Sequencer(events=a.events, numThreads=1)
     addMaterialRecording(s, detector, tracksPerEvent=a.tracks, vertex=tuple(a.vertex),
                          phiRange=tuple(a.phi_range), tanLambdaRange=tuple(a.tanl_range), seed=a.seed,
-                         outputFile=a.output)
+                         outputFile=a.output, boxes=boxes)
     s.run()
 
 

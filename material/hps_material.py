@@ -30,6 +30,11 @@ SILICON_X0_TOL = 0.5
 
 SENSOR_MATERIAL_MODELS = ("silicon", "mapped")
 
+# mat_rho in the ACTS material tracks is in ACTS native units (GeV / mm^3): 1 g/cm3 = 5.60958865e20 GeV/mm3
+G_CM3 = 5.60958865e20
+# Geant4 steps are identified as a material of the LCDD by density (g/cm3), within this relative tolerance
+DENSITY_TOL = 0.005
+
 # hps-java Kalman model of the sensor material: radLen = (21.82 / rho) * 10 mm, rho = 2.329 g/cm3
 # (KalmanPatRecHPS.java:85, MeasurementSite.java:93)
 X0_SI_JAVA_MM = 21.82 / 2.329 * 10.0
@@ -37,11 +42,13 @@ X0_SI_JAVA_MM = 21.82 / 2.329 * 10.0
 
 # ----------------------------------------------------------------------------------------------- ray generation
 def addRayGenerator(s, rnd, tracksPerEvent=1000, vertex=TARGET_TRK, phiRange=PHI_RANGE, tanLambdaRange=TANL_RANGE,
-                    loglevel=None):
+                    loglevel=None, boxes=None):
     """Geantino rays from `vertex`, uniform in phi and in eta = asinh(tanLambda). Returns the particle collection.
 
+    boxes: optional list of (phiRange, tanLambdaRange), one generator per box with `tracksPerEvent` rays each
+    (sensorRayBoxes: rays aimed at each sensor). Default: one generator over phiRange x tanLambdaRange.
     The particles depend only on the RandomNumbers seed and the event number, so recording and validation see
-    the same rays for the same seed."""
+    the same rays for the same seed and boxes."""
     import acts
     import acts.examples
     import acts.examples.hepmc3
@@ -49,27 +56,48 @@ def addRayGenerator(s, rnd, tracksPerEvent=1000, vertex=TARGET_TRK, phiRange=PHI
                                ParametricParticleGenerator)
     u = acts.UnitConstants
     loglevel = acts.logging.INFO if loglevel is None else loglevel
-    evGen = EventGenerator(
-        level=loglevel,
-        generators=[EventGenerator.Generator(
+    def generator(phis, tanls):
+        return EventGenerator.Generator(
             multiplicity=FixedMultiplicityGenerator(n=1),
             vertex=GaussianVertexGenerator(stddev=acts.Vector4(0, 0, 0, 0), mean=acts.Vector4(*vertex, 0)),
             particles=ParametricParticleGenerator(
                 pdg=acts.PdgParticle.eInvalid, charge=0, randomizeCharge=False, mass=0,  # geantino
                 p=(1 * u.GeV, 10 * u.GeV),
-                eta=tuple(math.asinh(t) for t in tanLambdaRange),
-                phi=tuple(phiRange),
+                eta=tuple(math.asinh(t) for t in tanls),
+                phi=tuple(phis),
                 numParticles=tracksPerEvent,
-                etaUniform=True),
-        )],
-        randomNumbers=rnd,
-    )
+                etaUniform=True))
+
+    boxes = boxes if boxes is not None else [(phiRange, tanLambdaRange)]
+    evGen = EventGenerator(level=loglevel, generators=[generator(p, t) for p, t in boxes], randomNumbers=rnd)
     s.addReader(evGen)
     conv = acts.examples.hepmc3.HepMC3InputConverter(
         level=loglevel, inputEvent=evGen.config.outputEvent, outputParticles="particles_initial",
         outputVertices="vertices_initial", mergePrimaries=False)
     s.addAlgorithm(conv)
     return conv.config.outputParticles
+
+
+def sensorRayBoxes(geo, vertex=TARGET_TRK, margin=0.5):
+    """Per sensor of an hps-acts geometry: (name, phiRange, tanLambdaRange) of the rays from `vertex` that hit its
+    silicon rectangle (the four corners of the surface bounds), widened by `margin` mm at the sensor. Rays are
+    uniform in phi and asinh(tanLambda) inside each box, i.e. nearly uniform on the (small-angle) sensor face."""
+    import acts
+    import numpy as np
+    gctx = acts.GeometryContext.dangerouslyDefaultConstruct()
+    v = np.asarray(vertex, float)
+    out = []
+    for s in geo.sensors:
+        sf = s.surface
+        x0, y0, x1, y1 = list(sf.bounds.values())[:4]
+        phis, tanls, rs = [], [], []
+        for lx, ly in ((x0, y0), (x0, y1), (x1, y0), (x1, y1)):
+            c = np.array(sf.localToGlobal(gctx, acts.Vector2(lx, ly), acts.Vector3(1, 0, 0))) - v
+            rt = math.hypot(c[0], c[1])
+            phis.append(math.atan2(c[1], c[0])); tanls.append(c[2] / rt); rs.append(rt)
+        d = margin / min(rs)
+        out.append((s.name, (min(phis) - d, max(phis) + d), (min(tanls) - d, max(tanls) + d)))
+    return out
 
 
 # ------------------------------------------------------------------------------------------ geometry + material

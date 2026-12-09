@@ -9,7 +9,7 @@ Both are RootMaterialTrackWriter trees ("material_tracks", with sur_* surface br
 compares them ray by ray with the Geant4 recording and with the hps-java material model.
 
 --sensor-material silicon (default: the JSON silicon slabs, as hps-java) or mapped (with --map, the
-material_mapping.py output).
+material_mapping.py output). --sensor-rays: -t rays per event aimed at each sensor, as material_recording.py.
 
 usage: material_validation.py --geometry HPS_..._geometry.json -o acts_silicon [--sensor-material mapped --map m.json]
 """
@@ -27,10 +27,10 @@ import hps_material as hm
 
 def addMaterialValidation(s, geo, outputFileBase, tracksPerEvent=1000, seed=228, vertex=hm.TARGET_TRK,
                           phiRange=hm.PHI_RANGE, tanLambdaRange=hm.TANL_RANGE, collection="material_tracks",
-                          loglevel=acts.logging.INFO):
+                          loglevel=acts.logging.INFO, boxes=None):
     rnd = RandomNumbers(seed=seed)
     particles = hm.addRayGenerator(s, rnd, tracksPerEvent=tracksPerEvent, vertex=vertex, phiRange=phiRange,
-                                   tanLambdaRange=tanLambdaRange, loglevel=loglevel)
+                                   tanLambdaRange=tanLambdaRange, loglevel=loglevel, boxes=boxes)
     params = "params_" + particles
     s.addAlgorithm(ParticleTrackParamExtractor(level=loglevel, inputParticles=particles,
                                                outputTrackParameters=params))
@@ -76,12 +76,14 @@ def main():
     p.add_argument("--vertex", type=float, nargs=3, default=hm.TARGET_TRK, metavar=("X", "Y", "Z"))
     p.add_argument("--phi-range", type=float, nargs=2, default=hm.PHI_RANGE, metavar=("LO", "HI"))
     p.add_argument("--tanl-range", type=float, nargs=2, default=hm.TANL_RANGE, metavar=("LO", "HI"))
+    p.add_argument("--sensor-rays", action="store_true", help="-t rays per event aimed at each sensor")
     a = p.parse_args()
     Path(a.output).parent.mkdir(parents=True, exist_ok=True)
     geo = hm.buildTrackingGeometry(a.geometry, sensorMaterial=a.sensor_material, materialMap=a.map)
+    boxes = [(ph, tl) for _, ph, tl in hm.sensorRayBoxes(geo, tuple(a.vertex))] if a.sensor_rays else None
     s = Sequencer(events=a.events, numThreads=1)
     addMaterialValidation(s, geo, a.output, tracksPerEvent=a.tracks, seed=a.seed, vertex=tuple(a.vertex),
-                          phiRange=tuple(a.phi_range), tanLambdaRange=tuple(a.tanl_range))
+                          phiRange=tuple(a.phi_range), tanLambdaRange=tuple(a.tanl_range), boxes=boxes)
     s.run()
 
 
