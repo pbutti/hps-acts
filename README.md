@@ -9,55 +9,87 @@ this repository.
 - ACTS **v49.0.0** (Core + PluginJson). ACTS 49 requires **C++23**, so this project builds with C++23.
 - LCIO, with the HPS patch (`patches/lcio-v02-23-02-lcsim-v3-compat.patch`) so it can read files written by
   hps-java/lcsim 4.5 directly.
-- nlohmann_json ≥ 3.11, Eigen, Boost (from key4hep).
+- nlohmann_json ≥ 3.11, Eigen, Boost, Python 3 (from LCG_110).
 
-On EL9 with CVMFS, `env.sh` sets everything up: the key4hep 2026-04-08 release, then ACTS v49 from
-`../acts-install-v49` (override with `HPSACTS_ACTS_DIR`), then the patched LCIO.
+On EL9 with CVMFS, `env.sh` sets everything up: the LCG_110 view (x86_64-el9-gcc14-opt), then ACTS v49 with Python
+bindings and Examples from `../acts-install-v49-lcg110` (override with `HPSACTS_ACTS_DIR`), then the patched LCIO
+from `../LCIO/install-lcg110`. `env-key4hep.sh` is the older key4hep 2026-04-08 setup, kept as a fallback.
 
 ```bash
-# ACTS v49.0.0 (once; about 4 minutes on 40 cores)
+# ACTS v49.0.0 (once)
 git clone --depth 1 --branch v49.0.0 https://github.com/acts-project/acts ../acts
-source /cvmfs/sw.hsf.org/key4hep/setup.sh -r 2026-04-08
-cmake -S ../acts -B ../acts-build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_STANDARD=23 \
-      -DCMAKE_INSTALL_PREFIX=$PWD/../acts-install-v49 -DACTS_BUILD_PLUGIN_JSON=ON -DACTS_USE_SYSTEM_NLOHMANN_JSON=ON
-ninja -C ../acts-build install
+source /cvmfs/sft.cern.ch/lcg/views/LCG_110/x86_64-el9-gcc14-opt/setup.sh
+cmake -S ../acts -B ../acts-build-lcg110 -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_STANDARD=23 \
+      -DCMAKE_INSTALL_PREFIX=$PWD/../acts-install-v49-lcg110 -DACTS_BUILD_PLUGIN_JSON=ON \
+      -DACTS_USE_SYSTEM_NLOHMANN_JSON=ON -DACTS_BUILD_EXAMPLES=ON -DACTS_BUILD_PYTHON_BINDINGS=ON
+ninja -C ../acts-build-lcg110 install
 
 # hps-acts
 source env.sh
-cmake -S . -B build -G Ninja && ninja -C build
-cd build && ctest --output-on-failure
+cmake -S . -B build-lcg110 -G Ninja && ninja -C build-lcg110
+ctest --test-dir build-lcg110 --output-on-failure
 ```
 
 ## Contents
 
 | Path | What |
 |---|---|
-| `src/hpsacts/HpsField.*` | HPS dipole field map → `Acts::InterpolatedBFieldMap` (detector frame) |
+| `src/hpsacts/HpsFrame.h` | detector ↔ HPS tracking frame: `Frame`, `detToTracking()` (the rotation R) |
+| `src/hpsacts/HpsField.*` | HPS dipole field map → `Acts::InterpolatedBFieldMap` (tracking frame by default, detector frame optional) |
 | `src/hpsacts/HpsGeometry.*` | SVT JSON (hps-java export, format 2) → ACTS **Gen3** (Blueprint) `TrackingGeometry` |
-| `apps/geometry_check` | validates the Gen3 geometry: structure, transforms, bounds, material, and straight-line navigation against a brute-force ray/sensor intersection (run by `ctest`) |
-| `apps/field_check` | field map vs lcsim samples |
+| `apps/geometry_check` | validates the Gen3 geometry in either frame (`--frame tracking\|detector`): structure, transforms, bounds, material, volume layout and geometry-id ordering, and straight-line navigation against a brute-force ray/sensor intersection; writes the sensor_id ↔ geometry_id map (run by `ctest`) |
+| `apps/frame_check` | tracking-frame build == R × detector-frame build, sensor by sensor, volume by volume and along rays (run by `ctest`) |
+| `apps/field_check` | field map: grid nodes, tracking frame == R·B_det(Rᵀx), B_z on the plateau, lcsim samples (run by `ctest`, skipped if the map is missing) |
 | `apps/acts_smoke` | ACTS + LCIO link and propagation smoke test |
 | `tools/export_geometry.sh` | runs the hps-java `SvtGeometryExportDriver` (needs the hps-java distribution jar) |
 | `tools/check_geometry_export.py` | cross-checks the exported frames against hit local coordinates written by hps-java |
 | `tools/lcio_dump.cxx`, `tools/lcsim_to_lcio2.py`, `tools/validate_conversion.py` | LCIO reading and conversion checks |
+| `mapping/` (`hpsacts_mapping`) | LCIO strip clusters → ACTS measurements: cellID decoding (`HpsCellId`), hps sensor id → surface (`HpsSensorLookup`), cluster → (geometry id, loc0, var(loc0)) with on-plane and bounds checks (`HpsMeasurementMapper`), LCIO cluster/track reading (`HpsLcioClusters`) |
+| `mapping/mapper_check` | maps every strip cluster of a `.slcio` file onto the exported geometry (or, with `--tracking-geometry`, the ACTS geometry) and checks that the clusters of the hps-java tracks are all mapped |
+| `tests/` | Boost.Test unit tests of the mapper: cellID decoding, synthetic clusters, the v10-dev hits `.jsonl` and `.slcio` (`ctest -L mapper`; the data tests are skipped when the inputs are missing) |
 | `data/geometry/*_geometry.json` | exported SVT geometry for the 2021 detectors (test inputs) |
+
+## Frames
+
+Everything ACTS sees is in the **HPS tracking frame** (as in hps-java `CoordinateTransformations` and ldmx-sw):
+x_trk = z_det (beam), y_trk = x_det (bend plane), z_trk = y_det (up), i.e. x_trk = R x_det with
+R = [[0,0,1],[1,0,0],[0,1,0]] = `hpsacts::detToTracking()`. The dipole field then points along −z (B_z ≈ −0.85 T on
+the plateau), which is what ACTS's solenoid-style code assumes. The geometry JSON, the field map and the lcsim/LCIO
+data are in the detector frame (z along the beam, y up); R is applied once, when the geometry or field is built.
+Input positions x and covariances C from LCIO must be rotated with the same R (x → R x, C → R C Rᵀ).
+`BuildOptions::frame` and `FieldMapConfig::frame` select the detector frame instead, for comparisons and debugging.
 
 ## Gen3 geometry layout
 
-HPS detector frame (z along the beam, y up), in mm. A sensor is a `PlaneSurface` with local x = u (measured
-coordinate), local y = v (along the strip), normal = w. Its bounds are the physical silicon box and it carries a
-homogeneous silicon `MaterialSlab`. The silicon sensors are the only material inside the SVT box of the lcsim
-geometry.
+Units are mm. A sensor is a `PlaneSurface` with local x = u (measured coordinate), local y = v (along the strip),
+normal = w. Its bounds are the physical silicon box and it carries a homogeneous silicon `MaterialSlab`. These
+sensor-local quantities do not depend on the global frame. The silicon sensors are the only material inside the SVT
+box of the lcsim geometry.
 
-The top and bottom sensors of one hps layer sit at different z and interleave with the next layer. Stereo sensor
-corners cross y = 0, so the detector cannot be split into a top and a bottom half. Each (layer, half), however, takes
-its own z interval: the smallest gap is 0.89 mm, and the hps-java tests check this. The geometry is therefore one
-`CuboidContainer` stacked along z: an upstream volume that contains the target, followed by 28 static layer volumes,
-each holding 1 or 2 sensors.
+The geometry is one `CuboidContainer` stacked along the beam axis (x in the tracking frame, z in the detector frame):
+
+- volume 1, `Upstream`: from beam coordinate −50 mm (`BuildOptions::upstreamStart`) to the first module layer; it
+  contains the target;
+- volumes 2–8, `L1`…`L7`: one per **module layer** (sensor layers 2k−1 and 2k of the JSON, top and bottom, hole and
+  slot modules), 4 sensors in L1–L4 and 8 in L5–L7. Each volume starts as its sensors ± `envelopeBeam` (default
+  5 mm); the stack then extends neighbouring volumes to meet halfway across each gap, so they are contiguous;
+- all volumes share one transverse window (the sensors ± `envelopeTransverse`, default 5 mm), and the world adds
+  `worldEnvelope` (10 mm).
+
+Top and bottom must share a volume: per (layer, half) volumes overlap along the beam with the v10-dev alignment, and
+stereo sensor corners cross y_det = 0. The smallest gap between module layers is 24.6 mm (v10-dev) and 25.7 mm
+(Pass2FEE); the builder refuses envelopes larger than half the smallest gap.
+
+Inside a volume the sensitive surfaces are numbered in the order (top first, sensor layer, module), so the geometry
+ids are stable and do not depend on the frame: in L1–L4 sensitive 1–2 are top and 3–4 bottom, in L5–L7 1–4 top
+and 5–8 bottom. `HpsTrackingGeometry` has lookups by geometry id and by hps sensor id (`findBySensorId`), and
+`geometry_check ... idmap.json` writes the full map (`data/geometry/*_acts_ids.json`).
 
 ## Not in the repository
 
 These files are large or can be regenerated, so `.gitignore` excludes them:
 - field maps `data/fieldmaps/*.dat`, from JeffersonLab hps-fieldmaps;
 - `.slcio` files;
-- the hit files `data/geometry/*_hits.jsonl`, which `tools/export_geometry.sh` regenerates.
+- the hit files `data/geometry/*_hits.jsonl`, which `tools/export_geometry.sh` regenerates;
+- the files of the unreleased detector `HPS_Run2021Pass1_v10-dev_14272` (`data/geometry/*v10-dev*`). The tests
+  that use them are added or run only when the files are present locally.

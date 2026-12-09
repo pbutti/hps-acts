@@ -36,12 +36,23 @@ std::shared_ptr<HpsFieldMap> loadFieldMap(const FieldMapConfig& cfg) {
     throw std::runtime_error("field map " + cfg.file + ": expected " + std::to_string(n) +
                              " points, read " + std::to_string(b.size()));
   // file order: x outermost, z fastest
+  if (cfg.frame == Frame::Detector) {
+    auto l2g = [](std::array<std::size_t, 3> bins, std::array<std::size_t, 3> nb) {
+      return bins[0] * (nb[1] * nb[2]) + bins[1] * nb[2] + bins[2];
+    };
+    // field values already carry units -> BFieldUnit = 1
+    return std::make_shared<HpsFieldMap>(Acts::fieldMapXYZ(l2g, xs, ys, zs, b, Acts::UnitConstants::mm, 1.0, false));
+  }
+  // tracking frame: (x, y, z)_trk = (z, x, y)_det for the grid axes and the field vectors
+  const Acts::RotationMatrix3 r = detToTracking();
+  for (auto& v : b) v = r * v;
+  // bins/nb are (i_trk, j_trk, k_trk) = (iz, ix, iy)_det; file index = ix * (ny nz) + iy * nz + iz
   auto l2g = [](std::array<std::size_t, 3> bins, std::array<std::size_t, 3> nb) {
-    return bins[0] * (nb[1] * nb[2]) + bins[1] * nb[2] + bins[2];
+    const std::size_t ix = bins[1], iy = bins[2], iz = bins[0];
+    const std::size_t nyd = nb[2], nzd = nb[0];
+    return ix * (nyd * nzd) + iy * nzd + iz;
   };
-  // field values already carry units -> BFieldUnit = 1
-  return std::make_shared<HpsFieldMap>(
-      Acts::fieldMapXYZ(l2g, xs, ys, zs, b, Acts::UnitConstants::mm, 1.0, false));
+  return std::make_shared<HpsFieldMap>(Acts::fieldMapXYZ(l2g, zs, xs, ys, b, Acts::UnitConstants::mm, 1.0, false));
 }
 
 }  // namespace hpsacts

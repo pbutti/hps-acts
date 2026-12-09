@@ -20,6 +20,7 @@
 #include <fstream>
 #include <limits>
 #include <stdexcept>
+#include <tuple>
 
 namespace hpsacts {
 
@@ -132,6 +133,22 @@ SvtSpec readSvtJson(const std::string& path) {
   return s;
 }
 
+SvtSpec toFrame(SvtSpec spec, Frame frame) {
+  const Acts::RotationMatrix3 q = detToFrame(frame) * detToFrame(spec.frame).transpose();
+  for (auto& s : spec.sensors) {
+    s.translation = q * s.translation;
+    s.rotation = q * s.rotation;
+  }
+  for (auto* vols : {&spec.motherVolumes, &spec.passiveVolumes}) {
+    for (auto& v : *vols) {
+      v.translation = q * v.translation;
+      v.rotation = q * v.rotation;
+    }
+  }
+  spec.frame = frame;
+  return spec;
+}
+
 Acts::MaterialSlab sensorMaterialSlab(const SvtSpec& spec, const SensorSpec& sensor) {
   std::vector<Acts::MaterialSlab> layers;
   for (const auto& sl : sensor.slabs) {
@@ -154,9 +171,15 @@ const Acts::Transform3& HpsSensorElement::localToGlobalTransform(const Acts::Geo
   return m_transform;
 }
 
-HpsTrackingGeometry buildTrackingGeometry(SvtSpec spec, const Acts::GeometryContext& gctx, const BuildOptions& opt,
+HpsTrackingGeometry buildTrackingGeometry(SvtSpec specIn, const Acts::GeometryContext& gctx, const BuildOptions& opt,
                                           const Acts::Logger& logger) {
   HpsTrackingGeometry out;
+  out.frame = opt.frame;
+  // the only place where the global frame enters: everything below is frame agnostic
+  SvtSpec spec = toFrame(std::move(specIn), opt.frame);
+  const int ib = beamAxisIndex(opt.frame);  // beam axis
+  const int it1 = (ib + 1) % 3, it2 = (ib + 2) % 3;  // transverse axes
+  const auto stackAxis = opt.frame == Frame::Tracking ? Acts::AxisDirection::AxisX : Acts::AxisDirection::AxisZ;
 
   // --- sensors
   for (const auto& s : spec.sensors) {
@@ -169,74 +192,118 @@ HpsTrackingGeometry buildTrackingGeometry(SvtSpec spec, const Acts::GeometryCont
     auto material = std::make_shared<Acts::HomogeneousSurfaceMaterial>(sensorMaterialSlab(spec, s));
     out.elements.push_back(std::make_shared<HpsSensorElement>(s, bounds, material, 2 * s.halfLengths.z()));
   }
+  for (std::size_t i = 0; i < spec.sensors.size(); ++i) {
+    if (!out.bySensorId.emplace(spec.sensors[i].sensorId, i).second) {
+      throw std::runtime_error(std::format("duplicate sensor_id {} ({})", spec.sensors[i].sensorId,
+                                           spec.sensors[i].name));
+    }
+  }
 
-  // --- group sensors by (layer, half) and order the groups along z
-  struct Group {
-    std::string name;
-    double zmin = std::numeric_limits<double>::max();
-    double zmax = std::numeric_limits<double>::lowest();
-    std::vector<std::shared_ptr<Acts::Surface>> surfaces;
-  };
-  std::map<std::pair<int, bool>, Group> groups;
-  // common x/y window of all layer volumes (the z stack needs aligned volumes)
-  double xmin = std::numeric_limits<double>::max(), xmax = std::numeric_limits<double>::lowest();
-  double ymin = xmin, ymax = xmax;
+  // --- group sensors by module layer (sensor layers 2k-1, 2k; top and bottom; all modules)
+  std::map<int, ModuleLayerInfo> groups;
+  // common transverse window of all volumes (the stack needs volumes aligned in the transverse plane)
+  Acts::Vector3 lo = Acts::Vector3::Constant(std::numeric_limits<double>::max());
+  Acts::Vector3 hi = Acts::Vector3::Constant(std::numeric_limits<double>::lowest());
   for (std::size_t i = 0; i < spec.sensors.size(); ++i) {
     const auto& s = spec.sensors[i];
-    auto& g = groups[{s.layer, s.top}];
-    g.name = std::format("L{:02d}{}", s.layer, s.top ? "t" : "b");
+    auto [git, isNew] = groups.try_emplace(s.moduleLayer());
+    auto& g = git->second;
+    if (isNew) {
+      g.moduleLayer = s.moduleLayer();
+      g.name = std::format("L{}", g.moduleLayer);
+      g.sensorMin = std::numeric_limits<double>::max();
+      g.sensorMax = std::numeric_limits<double>::lowest();
+    }
     for (double a : {-1., 1.})
       for (double b : {-1., 1.})
         for (double c : {-1., 1.}) {
           const Acts::Vector3 local = s.center + Acts::Vector3(a * s.halfLengths.x(), b * s.halfLengths.y(),
                                                                c * s.halfLengths.z());
           const Acts::Vector3 p = s.transform() * local;
-          g.zmin = std::min(g.zmin, p.z());
-          g.zmax = std::max(g.zmax, p.z());
-          xmin = std::min(xmin, p.x());
-          xmax = std::max(xmax, p.x());
-          ymin = std::min(ymin, p.y());
-          ymax = std::max(ymax, p.y());
+          g.sensorMin = std::min(g.sensorMin, p[ib]);
+          g.sensorMax = std::max(g.sensorMax, p[ib]);
+          lo = lo.cwiseMin(p);
+          hi = hi.cwiseMax(p);
         }
-    g.surfaces.push_back(out.elements[i]->surfacePtr());
+    g.sensors.push_back(i);
   }
-  std::vector<Group> ordered;
-  for (auto& [key, g] : groups) ordered.push_back(std::move(g));
-  std::ranges::sort(ordered, {}, &Group::zmin);
+  std::vector<ModuleLayerInfo> ordered;
+  for (auto& [key, g] : groups) {
+    // deterministic surface order -> stable sensitive ids: top first, then sensor layer, then module
+    std::ranges::sort(g.sensors, [&](std::size_t a, std::size_t b) {
+      const auto& sa = spec.sensors[a];
+      const auto& sb = spec.sensors[b];
+      return std::tuple(!sa.top, sa.layer, sa.module) < std::tuple(!sb.top, sb.layer, sb.module);
+    });
+    g.volumeMin = g.sensorMin - opt.envelopeBeam;
+    g.volumeMax = g.sensorMax + opt.envelopeBeam;
+    ordered.push_back(std::move(g));
+  }
+  std::ranges::sort(ordered, {}, &ModuleLayerInfo::sensorMin);
   for (std::size_t i = 1; i < ordered.size(); ++i) {
-    const double gap = ordered[i].zmin - ordered[i - 1].zmax;
-    if (gap < 2 * opt.envelopeZ) {
-      throw std::runtime_error(std::format("layer halves {} and {} are {:.3f} mm apart in z, less than twice the "
-                                           "z envelope ({} mm)",
-                                           ordered[i - 1].name, ordered[i].name, gap, opt.envelopeZ));
+    const double gap = ordered[i].sensorMin - ordered[i - 1].sensorMax;
+    if (gap < 2 * opt.envelopeBeam) {
+      throw std::runtime_error(std::format(
+          "module layers {} and {} are {:.3f} mm apart along the beam (sensors {} [{:.3f}, {:.3f}] and {} "
+          "[{:.3f}, {:.3f}] mm), less than twice BuildOptions::envelopeBeam ({} mm): the volumes would overlap",
+          ordered[i - 1].name, ordered[i].name, gap, ordered[i - 1].name, ordered[i - 1].sensorMin,
+          ordered[i - 1].sensorMax, ordered[i].name, ordered[i].sensorMin, ordered[i].sensorMax, opt.envelopeBeam));
     }
   }
-  const double xc = 0.5 * (xmin + xmax), yc = 0.5 * (ymin + ymax);
-  const double hx = 0.5 * (xmax - xmin) + opt.envelopeXY, hy = 0.5 * (ymax - ymin) + opt.envelopeXY;
+  const double c1 = 0.5 * (lo[it1] + hi[it1]), c2 = 0.5 * (lo[it2] + hi[it2]);
+  const double h1 = 0.5 * (hi[it1] - lo[it1]) + opt.envelopeTransverse;
+  const double h2 = 0.5 * (hi[it2] - lo[it2]) + opt.envelopeTransverse;
+  // placement and bounds of a volume spanning [b0, b1] along the beam
+  auto placement = [&](double b0, double b1) {
+    Acts::Vector3 centre, half;
+    centre[ib] = 0.5 * (b0 + b1);
+    centre[it1] = c1;
+    centre[it2] = c2;
+    half[ib] = 0.5 * (b1 - b0);
+    half[it1] = h1;
+    half[it2] = h2;
+    Acts::Transform3 t = Acts::Transform3::Identity();
+    t.translation() = centre;
+    return std::pair(t, std::make_shared<Acts::CuboidVolumeBounds>(half.x(), half.y(), half.z()));
+  };
 
-  // --- blueprint: world envelope / cuboid stack along z / one static volume per (layer, half)
+  // --- blueprint: world envelope / cuboid stack along the beam / upstream + one static volume per module layer
   Acts::Blueprint::Config cfg;
   cfg.envelope = Acts::ExtentEnvelope(Acts::Envelope{opt.worldEnvelope, opt.worldEnvelope});
   Acts::Blueprint root{cfg};
-  auto& stack = root.addCuboidContainer("SVT", Acts::AxisDirection::AxisZ);
+  auto& stack = root.addCuboidContainer("SVT", stackAxis);
   // upstream volume so that the target / beam spot is inside the tracking geometry
   {
-    const double z0 = opt.upstreamZ, z1 = ordered.front().zmin - opt.envelopeZ;
-    if (z1 <= z0) throw std::runtime_error("upstreamZ must be upstream of the first layer");
-    Acts::Transform3 t = Acts::Transform3::Identity();
-    t.translation() = Acts::Vector3(xc, yc, 0.5 * (z0 + z1));
-    stack.addStaticVolume(t, std::make_shared<Acts::CuboidVolumeBounds>(hx, hy, 0.5 * (z1 - z0)), "Upstream");
+    const double b0 = opt.upstreamStart, b1 = ordered.front().volumeMin;
+    if (b1 <= b0) {
+      throw std::runtime_error(std::format("BuildOptions::upstreamStart ({} mm) must be upstream of the first "
+                                           "module-layer volume (starts at {:.3f} mm)",
+                                           b0, b1));
+    }
+    auto [t, bounds] = placement(b0, b1);
+    stack.addStaticVolume(t, bounds, "Upstream");
   }
+  std::vector<Acts::TrackingVolume*> volumes;
   for (auto& g : ordered) {
-    const double z0 = g.zmin - opt.envelopeZ, z1 = g.zmax + opt.envelopeZ;
-    Acts::Transform3 t = Acts::Transform3::Identity();
-    t.translation() = Acts::Vector3(xc, yc, 0.5 * (z0 + z1));
-    auto vol = std::make_unique<Acts::TrackingVolume>(
-        t, std::make_shared<Acts::CuboidVolumeBounds>(hx, hy, 0.5 * (z1 - z0)), g.name);
-    for (const auto& s : g.surfaces) vol->addSurface(s);
+    auto [t, bounds] = placement(g.volumeMin, g.volumeMax);
+    auto vol = std::make_unique<Acts::TrackingVolume>(t, bounds, g.name);
+    for (std::size_t i : g.sensors) vol->addSurface(out.elements[i]->surfacePtr());
+    volumes.push_back(vol.get());
     stack.addStaticVolume(std::move(vol));
   }
   out.trackingGeometry = root.construct({}, gctx, logger);
+  // the stack (default attachment strategy: Midpoint) expands neighbouring volumes to meet halfway
+  // across each gap: record the extents actually built
+  for (std::size_t i = 0; i < ordered.size(); ++i) {
+    auto& g = ordered[i];
+    g.volume = volumes[i];
+    const auto& vb = dynamic_cast<const Acts::CuboidVolumeBounds&>(g.volume->volumeBounds());
+    const double mid = g.volume->localToGlobalTransform(gctx).translation()[ib];
+    const double half = vb.get(static_cast<Acts::CuboidVolumeBounds::BoundValues>(ib));
+    g.volumeMin = mid - half;
+    g.volumeMax = mid + half;
+  }
+  out.moduleLayers = std::move(ordered);
 
   for (std::size_t i = 0; i < out.elements.size(); ++i) {
     out.byGeometryId[out.elements[i]->surface().geometryId().value()] = i;
