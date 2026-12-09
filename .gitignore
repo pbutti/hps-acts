@@ -13,3 +13,5 @@ data/geometry/*v10-dev*
 # local notes on hps-java bugs: not published (kept out of the public repo)
 docs/hps-java_bugs.md
 docs/hps_java_sistripplane_origin_bug.md
+# fixtures generated from unreleased-detector data (tools/java_propagation_fixture.cxx): keep local only
+tests/data/

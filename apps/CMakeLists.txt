@@ -1,6 +1,10 @@
 add_executable(lcio_dump ${PROJECT_SOURCE_DIR}/tools/lcio_dump.cxx)
 target_link_libraries(lcio_dump PRIVATE LCIO::lcio)
 
+# fixture of tests/test_java_propagation (selected hps-java tracks as text; output in tests/data/, gitignored)
+add_executable(java_propagation_fixture ${PROJECT_SOURCE_DIR}/tools/java_propagation_fixture.cxx)
+target_link_libraries(java_propagation_fixture PRIVATE hpsacts)
+
 add_executable(acts_smoke acts_smoke.cxx)
 target_link_libraries(acts_smoke PRIVATE Acts::Core LCIO::lcio)
 
