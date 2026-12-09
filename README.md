@@ -46,6 +46,8 @@ ctest --test-dir build-lcg110 --output-on-failure
 | `tools/check_geometry_export.py` | cross-checks the exported frames against hit local coordinates written by hps-java |
 | `tools/lcio_dump.cxx`, `tools/lcsim_to_lcio2.py`, `tools/validate_conversion.py` | LCIO reading and conversion checks |
 | `tools/lcsim_trackstate_reference.sh`, `tools/lcsim_reference/` | dumps every Track/TrackState as lcsim reads it; reference for the `lcio_trackstates` test of the patched C++ LCIO reader (`ctest -L lcio`) |
+| `algorithms/` (`hpsacts_algorithms`) | ACTS Examples algorithms run by the Sequencer (`HpsEventCounterAlgorithm` so far) |
+| `python/` | `hpsacts` Python module (geometry, field, algorithms as ACTS Python objects) and its smoke test (`ctest -L python`) |
 | `mapping/` (`hpsacts_mapping`) | LCIO strip clusters → ACTS measurements: cellID decoding (`HpsCellId`), hps sensor id → surface (`HpsSensorLookup`), cluster → (geometry id, loc0, var(loc0)) with on-plane and bounds checks (`HpsMeasurementMapper`), LCIO cluster/track reading (`HpsLcioClusters`) |
 | `mapping/mapper_check` | maps every strip cluster of a `.slcio` file onto the exported geometry (or, with `--tracking-geometry`, the ACTS geometry) and checks that the clusters of the hps-java tracks are all mapped |
 | `tests/` | Boost.Test unit tests of the mapper: cellID decoding, synthetic clusters, the v10-dev hits `.jsonl` and `.slcio` (`ctest -L mapper`; the data tests are skipped when the inputs are missing) |
@@ -86,6 +88,46 @@ Inside a volume the sensitive surfaces are numbered in the order (top first, sen
 ids are stable and do not depend on the frame: in L1–L4 sensitive 1–2 are top and 3–4 bottom, in L5–L7 1–4 top
 and 5–8 bottom. `HpsTrackingGeometry` has lookups by geometry id and by hps sensor id (`findBySensorId`), and
 `geometry_check ... idmap.json` writes the full map (`data/geometry/*_acts_ids.json`).
+
+## Python chain (ACTS Examples Sequencer)
+
+The `hpsacts` Python module steers the stock ACTS Examples `Sequencer` (from the ACTS install, not recompiled)
+with HPS objects and algorithms compiled against that install:
+
+- `python/` (`hpsacts_python` → `<build>/python/hpsacts/_hpsacts*.so` + `__init__.py`): the geometry builder
+  (`buildTrackingGeometry(json, BuildOptions(frame=..., envelopeBeam=...), level)` → `HpsTrackingGeometry`,
+  whose `.trackingGeometry` is an `acts.TrackingGeometry`; `findBySensorId`, `findByGeometryId`, `sensors`), the
+  field builder (`loadFieldMap(FieldMapConfig(file, frame=...))` → `acts.MagneticFieldProvider`), and the
+  algorithms;
+- `algorithms/` (`hpsacts_algorithms`): the ACTS Examples algorithms (`ActsExamples::IAlgorithm`); for now the
+  trivial `HpsEventCounterAlgorithm`, bound with `ACTS_PYTHON_DECLARE_ALGORITHM`'s machinery.
+
+It is built when Python, `libActsExamplesFramework` and `libActsPythonUtilities` are found (option
+`HPSACTS_BUILD_PYTHON`, ACTS built with `-DACTS_BUILD_EXAMPLES=ON -DACTS_BUILD_PYTHON_BINDINGS=ON`). pybind11 is
+fetched at configure time into `<build>/_deps` and **must be the version the ACTS bindings were built with**
+(v3.0.1 for ACTS v49; `HPSACTS_PYBIND11_VERSION`), otherwise the module cannot exchange objects with `acts`. To
+configure offline, reuse ACTS's checkout: `-DFETCHCONTENT_SOURCE_DIR_PYBIND11=../acts-build-lcg110/_deps/pybind11-src`.
+
+```bash
+source env.sh                       # PYTHONPATH gets $HPSACTS_BUILD_DIR/python (default build-lcg110)
+cmake -S . -B build-lcg110 -G Ninja && cmake --build build-lcg110 -j16
+ctest --test-dir build-lcg110 -L python --output-on-failure   # python/tests/smoke_sequencer.py
+# another build dir: HPSACTS_BUILD_DIR=$PWD/build-py source env.sh
+```
+
+```python
+import acts, acts.examples, hpsacts
+geo = hpsacts.buildTrackingGeometry("data/geometry/HPS_Run2021Pass2FEE_geometry.json")  # tracking frame
+field = hpsacts.loadFieldMap(hpsacts.FieldMapConfig("data/fieldmaps/334acm3_8kg_corrected_unfolded_scaled_1.06172.dat"))
+s = acts.examples.Sequencer(events=10, numThreads=1)
+s.addAlgorithm(hpsacts.HpsEventCounterAlgorithm(hpsacts.HpsEventCounterAlgorithm.Config(), acts.logging.INFO))
+s.run()
+# geo.trackingGeometry and field go directly to acts.examples, e.g. makeKalmanFitterFunction(geo.trackingGeometry, field, ...)
+```
+
+Notes: import `acts` before `hpsacts` (the package does it); keep using the same env (LCG_110 libstdc++). The
+`acts.TrackingGeometry` returned by `.trackingGeometry` keeps the whole `HpsTrackingGeometry` (and thus the sensor
+elements its surfaces point to) alive, so it can be used after the `HpsTrackingGeometry` is dropped.
 
 ## Not in the repository
 

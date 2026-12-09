@@ -26,7 +26,11 @@ export CMAKE_PREFIX_PATH="$HPSACTS_ACTS_DIR:$CMAKE_PREFIX_PATH"
 # ACTS source tree: Examples headers that are not installed (Algorithms/*, Io/*) come from here.
 export ACTS_SOURCE_DIR="$_HPS_TOP/acts"
 
-export PATH="$HPSACTS_DIR/build-lcg110/apps:$HPSACTS_DIR/tools:$PATH"
+# hps-acts build tree (default build-lcg110; e.g. HPSACTS_BUILD_DIR=$HPSACTS_DIR/build-py): its apps go on PATH and
+# its python/ dir on PYTHONPATH (import hpsacts; the package is assembled in <build>/python/hpsacts).
+export HPSACTS_BUILD_DIR="${HPSACTS_BUILD_DIR:-$HPSACTS_DIR/build-lcg110}"
+export PATH="$HPSACTS_BUILD_DIR/apps:$HPSACTS_DIR/tools:$PATH"
+export PYTHONPATH="$HPSACTS_BUILD_DIR/python${PYTHONPATH:+:$PYTHONPATH}"
 # HPS-patched LCIO (reads hps-java/lcsim files directly), in front of LCG's stock LCIO
 source "$_HPS_TOP/LCIO/env-hps-lcg110.sh"
 unset _HPS_TOP

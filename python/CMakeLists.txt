@@ -1,0 +1,42 @@
+# hpsacts Python package: python/hpsacts/__init__.py + the pybind11 module _hpsacts, assembled in
+# ${CMAKE_BINARY_DIR}/python/hpsacts so that PYTHONPATH=${CMAKE_BINARY_DIR}/python gives `import hpsacts`
+# (env.sh: HPSACTS_BUILD_DIR, default build-lcg110).
+set(HPSACTS_PYTHON_DIR ${CMAKE_BINARY_DIR}/python)
+
+pybind11_add_module(hpsacts_python
+  src/HpsActsModule.cxx
+  src/GeometryBindings.cxx
+  src/FieldBindings.cxx
+  src/AlgorithmBindings.cxx)
+set_target_properties(hpsacts_python PROPERTIES
+  OUTPUT_NAME _hpsacts
+  LIBRARY_OUTPUT_DIRECTORY ${HPSACTS_PYTHON_DIR}/hpsacts)
+target_link_libraries(hpsacts_python PRIVATE
+  hpsacts
+  hpsacts_algorithms
+  ActsExamples::Framework
+  ActsPython::Utilities
+  Acts::Core
+  Boost::headers)  # ActsPython/Utilities/Macros.hpp uses Boost.Preprocessor
+# ActsPython/Utilities headers are installed next to the Acts headers (Acts::Core include dir); state it anyway
+target_include_directories(hpsacts_python PRIVATE ${HPSACTS_ACTS_PREFIX}/include)
+
+# pure-Python part of the package
+configure_file(hpsacts/__init__.py ${HPSACTS_PYTHON_DIR}/hpsacts/__init__.py COPYONLY)
+
+install(TARGETS hpsacts_python LIBRARY DESTINATION python/hpsacts)
+install(FILES hpsacts/__init__.py DESTINATION python/hpsacts)
+
+# Smoke test: geometry + field from Python, and a Sequencer with the trivial algorithm
+set(_geo ${PROJECT_SOURCE_DIR}/data/geometry)
+add_test(NAME python_smoke_sequencer
+         COMMAND ${Python_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke_sequencer.py
+                 --geometry ${_geo}/HPS_Run2021Pass2FEE_geometry.json
+                 --fieldmap ${PROJECT_SOURCE_DIR}/data/fieldmaps/334acm3_8kg_corrected_unfolded_scaled_1.06172.dat
+                 --geometry-check $<TARGET_FILE:geometry_check>
+                 --events 25)
+set_tests_properties(python_smoke_sequencer PROPERTIES
+  LABELS python
+  ENVIRONMENT_MODIFICATION "PYTHONPATH=path_list_prepend:${HPSACTS_PYTHON_DIR}"
+  PASS_REGULAR_EXPRESSION "SMOKE TEST PASSED"
+  FAIL_REGULAR_EXPRESSION "FAIL:")
