@@ -47,6 +47,13 @@ add_test(NAME mapper_lcio_pass2fee_mismatch COMMAND test_mapper_lcio
             --events ${HPSACTS_TEST_LCIO_EVENTS} --mismatched 1)
 set_tests_properties(mapper_lcio_pass2fee_mismatch PROPERTIES ${_skip} LABELS "mapper;data")
 
+# LCIO <-> ACTS track-parameter conversion (HpsTrackParams, plan section 3b, unit tests 1-3); no input files
+add_executable(test_track_params test_track_params.cxx)
+target_link_libraries(test_track_params PRIVATE hpsacts Boost::unit_test_framework)
+target_compile_definitions(test_track_params PRIVATE BOOST_TEST_DYN_LINK)
+add_test(NAME track_params COMMAND test_track_params)
+set_tests_properties(track_params PROPERTIES LABELS params)
+
 # Patched C++ LCIO reader vs lcsim on the Track/TrackState records of an hps-java file (bLocal position, cov,
 # reference point). The fixture dumps the tracks as lcsim reads them (needs java, the hps-java distribution jar and
 # the detector in tools/lcsim-cache; skipped otherwise). Without that dump the test still runs its intrinsic checks.
