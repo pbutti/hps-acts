@@ -6,7 +6,7 @@
 The reader decodes the hps-java recon slcio (clusters, KalmanFullTracks + TrackStates + bLocal,
 MCParticles as acts SimParticles in the tracking frame, cluster and track truth, event info) onto
 the whiteboard; the check algorithm validates the containers per event and accumulates the totals.
-No geometry, no mapping: that is the next chain's job (HpsMeasurementMaker).
+No geometry, no mapping: that is the refit chain's job (HpsMeasurementMaker).
 
 Usage:
     lcio_reader.py --input muon_filt_readout_recon.slcio [--events N]
@@ -32,6 +32,31 @@ def check(ok, what):
     return ok
 
 
+def make_reader_chain(input, events=0, log_every=0, expect_totals=True,
+                      expected_events=4816, expected_clusters=57332, expected_tracks=4430,
+                      expected_track_hits=53611):
+    """The reader + check pair of every HPS chain.
+
+    Returns (reader, check_alg). `events` > 0 limits the run and disables the whole-file total
+    checks (the check algorithm then only validates per-event consistency).
+    """
+    import acts
+    import hpsacts
+
+    reader_cfg = hpsacts.HpsLcioReader.Config()
+    reader_cfg.input = input
+    reader_cfg.logEvery = log_every
+    reader = hpsacts.HpsLcioReader(reader_cfg, acts.logging.INFO)
+
+    check_cfg = hpsacts.HpsLcioCheckAlgorithm.Config()
+    if expect_totals and events <= 0:
+        check_cfg.expectedEvents = expected_events
+        check_cfg.expectedClusters = expected_clusters
+        check_cfg.expectedTracks = expected_tracks
+        check_cfg.expectedTrackHits = expected_track_hits
+    return reader, hpsacts.HpsLcioCheckAlgorithm(check_cfg, acts.logging.INFO)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--input", required=True, help="hps-java recon slcio (patched LCIO reads it directly)")
@@ -50,23 +75,14 @@ def main():
         return 0
 
     import acts
-    import acts.examples
     import hpsacts
 
-    reader_cfg = hpsacts.HpsLcioReader.Config()
-    reader_cfg.input = args.input
-    reader_cfg.logEvery = args.log_every
-    reader = hpsacts.HpsLcioReader(reader_cfg, acts.logging.INFO)
-    check(isinstance(reader, acts.examples.IReader), "HpsLcioReader is not an acts.examples.IReader")
+    reader, check_alg = make_reader_chain(
+        args.input, events=args.events, log_every=args.log_every,
+        expected_events=args.expected_events, expected_clusters=args.expected_clusters,
+        expected_tracks=args.expected_tracks, expected_track_hits=args.expected_track_hits)
 
-    check_cfg = hpsacts.HpsLcioCheckAlgorithm.Config()
-    full_file = args.events <= 0
-    if full_file:
-        check_cfg.expectedEvents = args.expected_events
-        check_cfg.expectedClusters = args.expected_clusters
-        check_cfg.expectedTracks = args.expected_tracks
-        check_cfg.expectedTrackHits = args.expected_track_hits
-    check_alg = hpsacts.HpsLcioCheckAlgorithm(check_cfg, acts.logging.INFO)
+    check(isinstance(reader, acts.examples.IReader), "HpsLcioReader is not an acts.examples.IReader")
 
     seq = acts.examples.Sequencer(events=(args.events if args.events > 0 else None),
                                   numThreads=1, logLevel=acts.logging.INFO)
@@ -79,7 +95,7 @@ def main():
           f"({check_alg.nTracksWithParticle} with a matched particle), "
           f"{check_alg.nTrackHits} track hits ({check_alg.nTrackHitsUnmapped} unmapped)")
     check(check_alg.nTrackHitsUnmapped == 0, f"{check_alg.nTrackHitsUnmapped} track hits are not on a cluster")
-    if full_file:
+    if args.events <= 0:
         ok = (check_alg.nEvents == args.expected_events and check_alg.nClusters == args.expected_clusters
               and check_alg.nTracks == args.expected_tracks and check_alg.nTrackHits == args.expected_track_hits)
         check(ok, "file totals differ from the expected 4816-event muon-sample numbers")

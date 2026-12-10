@@ -54,3 +54,17 @@ set_tests_properties(python_lcio_reader PROPERTIES
   SKIP_REGULAR_EXPRESSION "HPSACTS_SKIP"
   PASS_REGULAR_EXPRESSION "LCIO READER CHAIN PASSED"
   FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# Refit-chain skeleton: reader + HpsMeasurementMaker (hit-to-surface attachment) on the tracking
+# geometry of the same detector. Needs the v10-dev geometry JSON committed in data/geometry.
+add_test(NAME python_refit_chain
+         COMMAND ${Python_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/chains/hps_refit_chain.py
+                 --input ${HPSACTS_TEST_SLCIO}
+                 --geometry ${PROJECT_SOURCE_DIR}/data/geometry/HPS_Run2021Pass1_v10-dev_14272_geometry.json
+                 --fieldmap ${PROJECT_SOURCE_DIR}/data/fieldmaps/334acm3_8kg_corrected_unfolded_scaled_1.06172.dat)
+set_tests_properties(python_refit_chain PROPERTIES
+  LABELS "python;data"
+  ENVIRONMENT_MODIFICATION "PYTHONPATH=path_list_prepend:${HPSACTS_PYTHON_DIR}"
+  SKIP_REGULAR_EXPRESSION "HPSACTS_SKIP"
+  PASS_REGULAR_EXPRESSION "HPS REFIT CHAIN SKELETON PASSED"
+  FAIL_REGULAR_EXPRESSION "FAIL:")

@@ -4,6 +4,7 @@
 add_library(hpsacts_algorithms SHARED
   hpsacts/algorithms/HpsEventCounterAlgorithm.cxx
   hpsacts/algorithms/HpsLcioReader.cxx
-  hpsacts/algorithms/HpsLcioCheckAlgorithm.cxx)
+  hpsacts/algorithms/HpsLcioCheckAlgorithm.cxx
+  hpsacts/algorithms/HpsMeasurementMaker.cxx)
 target_include_directories(hpsacts_algorithms PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(hpsacts_algorithms PUBLIC hpsacts hpsacts_mapping ActsExamples::Framework Acts::Core LCIO::lcio)
