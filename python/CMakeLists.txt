@@ -56,16 +56,36 @@ set_tests_properties(python_lcio_reader PROPERTIES
   PASS_REGULAR_EXPRESSION "LCIO READER CHAIN PASSED"
   FAIL_REGULAR_EXPRESSION "FAIL:")
 
-# Refit-chain skeleton: reader + HpsMeasurementMaker (hit-to-surface attachment) on the tracking
-# geometry of the same detector. Needs the v10-dev geometry JSON committed in data/geometry.
+# The refit chain on the hps-java recon file: reader + HpsMeasurementMaker + HpsProtoTrackCreator
+# (truth) + the stock TrackFittingAlgorithm (ACTS Kalman) + the printed truth/Java validation.
+# Whole file: the expected numbers are the measured ones (see the status log, 2026-12-10):
+# 4647 truth proto tracks, 18 seeding failures (soft secondaries), 4646 fitted, 4430 Java comparisons.
 add_test(NAME python_refit_chain
          COMMAND ${Python_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/chains/hps_refit_chain.py
                  --input ${HPSACTS_TEST_SLCIO}
                  --geometry ${PROJECT_SOURCE_DIR}/data/geometry/HPS_Run2021Pass1_v10-dev_14272_geometry.json
-                 --fieldmap ${PROJECT_SOURCE_DIR}/data/fieldmaps/334acm3_8kg_corrected_unfolded_scaled_1.06172.dat)
+                 --fieldmap ${PROJECT_SOURCE_DIR}/data/fieldmaps/334acm3_8kg_corrected_unfolded_scaled_1.06172.dat
+                 --expected-proto-tracks 4647 --expected-seed-failures 18
+                 --expected-fitted-tracks 4646 --expected-java-compared 4430)
 set_tests_properties(python_refit_chain PROPERTIES
   LABELS "python;data"
   ENVIRONMENT_MODIFICATION "PYTHONPATH=path_list_prepend:${HPSACTS_PYTHON_DIR}"
   SKIP_REGULAR_EXPRESSION "HPSACTS_SKIP"
-  PASS_REGULAR_EXPRESSION "HPS REFIT CHAIN SKELETON PASSED"
+  PASS_REGULAR_EXPRESSION "HPS REFIT CHAIN PASSED"
+  FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# The same chain over the first 100 events (fast variant with the same expected-number pattern).
+add_test(NAME python_truth_refit_chain
+         COMMAND ${Python_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/chains/hps_refit_chain.py
+                 --input ${HPSACTS_TEST_SLCIO}
+                 --geometry ${PROJECT_SOURCE_DIR}/data/geometry/HPS_Run2021Pass1_v10-dev_14272_geometry.json
+                 --fieldmap ${PROJECT_SOURCE_DIR}/data/fieldmaps/334acm3_8kg_corrected_unfolded_scaled_1.06172.dat
+                 --events 100
+                 --expected-proto-tracks 99 --expected-seed-failures 1
+                 --expected-fitted-tracks 99 --expected-java-compared 97)
+set_tests_properties(python_truth_refit_chain PROPERTIES
+  LABELS "python;data"
+  ENVIRONMENT_MODIFICATION "PYTHONPATH=path_list_prepend:${HPSACTS_PYTHON_DIR}"
+  SKIP_REGULAR_EXPRESSION "HPSACTS_SKIP"
+  PASS_REGULAR_EXPRESSION "HPS REFIT CHAIN PASSED"
   FAIL_REGULAR_EXPRESSION "FAIL:")
