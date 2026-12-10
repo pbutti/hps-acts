@@ -7,7 +7,8 @@ pybind11_add_module(hpsacts_python
   src/HpsActsModule.cxx
   src/GeometryBindings.cxx
   src/FieldBindings.cxx
-  src/AlgorithmBindings.cxx)
+  src/AlgorithmBindings.cxx
+  src/ReaderBindings.cxx)
 set_target_properties(hpsacts_python PROPERTIES
   OUTPUT_NAME _hpsacts
   LIBRARY_OUTPUT_DIRECTORY ${HPSACTS_PYTHON_DIR}/hpsacts)
@@ -39,4 +40,17 @@ set_tests_properties(python_smoke_sequencer PROPERTIES
   LABELS python
   ENVIRONMENT_MODIFICATION "PYTHONPATH=path_list_prepend:${HPSACTS_PYTHON_DIR}"
   PASS_REGULAR_EXPRESSION "SMOKE TEST PASSED"
+  FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# LCIO reader chain on the hps-java recon file: HpsLcioReader -> HpsLcioCheckAlgorithm, totals checked.
+# Needs the patched LCIO at runtime (env.sh puts it first on LD_LIBRARY_PATH); a data test, so it is
+# skipped when the slcio is missing (the chain prints HPSACTS_SKIP).
+add_test(NAME python_lcio_reader
+         COMMAND ${Python_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/chains/lcio_reader.py
+                 --input ${HPSACTS_TEST_SLCIO})
+set_tests_properties(python_lcio_reader PROPERTIES
+  LABELS "python;data"
+  ENVIRONMENT_MODIFICATION "PYTHONPATH=path_list_prepend:${HPSACTS_PYTHON_DIR}"
+  SKIP_REGULAR_EXPRESSION "HPSACTS_SKIP"
+  PASS_REGULAR_EXPRESSION "LCIO READER CHAIN PASSED"
   FAIL_REGULAR_EXPRESSION "FAIL:")

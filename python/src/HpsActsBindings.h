@@ -10,5 +10,6 @@ namespace hpsacts::python {
 void addGeometry(pybind11::module_& m);
 void addField(pybind11::module_& m);
 void addAlgorithms(pybind11::module_& m);
+void addReaders(pybind11::module_& m);
 
 }  // namespace hpsacts::python
