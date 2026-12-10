@@ -10,14 +10,16 @@ namespace hpsacts {
 
 HpsLcioCheckAlgorithm::HpsLcioCheckAlgorithm(const Config& cfg,
                                              std::unique_ptr<const Acts::Logger> logger)
-    : ActsExamples::IAlgorithm("HpsLcioCheckAlgorithm", std::move(logger)), m_cfg(cfg) {}
-
-ActsExamples::ProcessCode HpsLcioCheckAlgorithm::initialize() {
+    : ActsExamples::IAlgorithm("HpsLcioCheckAlgorithm", std::move(logger)), m_cfg(cfg) {
+  // Handle keys from the constructor (the stock pattern; see HpsLcioReader).
   m_clusters.initialize(m_cfg.clusters);
   m_javaTracks.initialize(m_cfg.javaTracks);
   m_clusterTruth.initialize(m_cfg.clusterTruth);
   m_particles.initialize(m_cfg.particles);
   m_eventInfo.initialize(m_cfg.eventInfo);
+}
+
+ActsExamples::ProcessCode HpsLcioCheckAlgorithm::initialize() {
   return ActsExamples::ProcessCode::SUCCESS;
 }
 

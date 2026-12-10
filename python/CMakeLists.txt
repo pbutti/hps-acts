@@ -8,7 +8,8 @@ pybind11_add_module(hpsacts_python
   src/GeometryBindings.cxx
   src/FieldBindings.cxx
   src/AlgorithmBindings.cxx
-  src/ReaderBindings.cxx)
+  src/ReaderBindings.cxx
+  src/RefitBindings.cxx)
 set_target_properties(hpsacts_python PROPERTIES
   OUTPUT_NAME _hpsacts
   LIBRARY_OUTPUT_DIRECTORY ${HPSACTS_PYTHON_DIR}/hpsacts)

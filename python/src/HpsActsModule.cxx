@@ -18,4 +18,5 @@ PYBIND11_MODULE(_hpsacts, m) {
   hpsacts::python::addField(m);
   hpsacts::python::addAlgorithms(m);
   hpsacts::python::addReaders(m);
+  hpsacts::python::addRefit(m);
 }

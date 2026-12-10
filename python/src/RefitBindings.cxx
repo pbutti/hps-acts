@@ -1,0 +1,84 @@
+#include "HpsActsBindings.h"
+#include "hpsacts/HpsBeamSpot.h"
+#include "hpsacts/algorithms/HpsProtoTrackCreator.h"
+#include "hpsacts/algorithms/HpsRefitCheckAlgorithm.h"
+
+#include <ActsExamples/Framework/IAlgorithm.hpp>
+#include <ActsPython/Utilities/Macros.hpp>
+
+namespace py = pybind11;
+
+namespace hpsacts::python {
+
+void addRefit(pybind11::module_& m) {
+  using namespace pybind11::literals;
+  // Proto-track source and beam-spot mismatch policy of HpsProtoTrackCreator
+  py::enum_<ProtoTrackSource>(m, "ProtoTrackSource",
+                              "Where HpsProtoTrackCreator takes the hit list and the initial "
+                              "parameters from: truth (implemented) or java (later)")
+      .value("Truth", ProtoTrackSource::Truth)
+      .value("Java", ProtoTrackSource::Java);
+  py::enum_<BeamSpotMismatch>(m, "BeamSpotMismatch",
+                              "What HpsProtoTrackCreator does when two AtPerigee reference points "
+                              "disagree")
+      .value("Warn", BeamSpotMismatch::Warn)
+      .value("Abort", BeamSpotMismatch::Abort);
+
+  // The proto-track + initial-parameter step of the refit chain.
+  {
+    auto [alg, c] =
+        declareAlgorithm<HpsProtoTrackCreator, ActsExamples::IAlgorithm>(m, "HpsProtoTrackCreator");
+    ACTS_PYTHON_STRUCT(c, source, geometry, beamSpotFromFile, beamSpot, beamSpotTolerance,
+                       beamSpotMismatch, inputParticles, inputParticleMeasurementsMap,
+                       inputMeasurements, inputJavaTracks, outputProtoTracks,
+                       outputInitialParameters, outputProtoOrigin, minHits, sigmaD0, sigmaZ0,
+                       sigmaPhi, sigmaTheta, sigmaRelP, covInflation, sigmaTime, randomSeed, field,
+                       expectedProtoTracks, expectedSharedMeasurements, expectedSeedFailures);
+    alg.def_property_readonly("nEvents", &HpsProtoTrackCreator::nEvents)
+        .def_property_readonly("nProtoTracks", &HpsProtoTrackCreator::nProtoTracks)
+        .def_property_readonly("nInitialParameters", &HpsProtoTrackCreator::nInitialParameters)
+        .def_property_readonly("nEventsWithProto", &HpsProtoTrackCreator::nEventsWithProto)
+        .def_property_readonly("nSharedMeasurements", &HpsProtoTrackCreator::nSharedMeasurements)
+        .def_property_readonly("nBelowMinHits", &HpsProtoTrackCreator::nBelowMinHits)
+        .def_property_readonly("nSeedFailures", &HpsProtoTrackCreator::nSeedFailures)
+        .def_property_readonly("nBeamSpotMismatches", &HpsProtoTrackCreator::nBeamSpotMismatches)
+        .def_property_readonly("beamSpotFound", &HpsProtoTrackCreator::beamSpotFound)
+        .def_property_readonly("beamSpot", &HpsProtoTrackCreator::beamSpot);
+  }
+
+  // The printed truth/Java validation of the refit chain.
+  {
+    auto [alg, c] =
+        declareAlgorithm<HpsRefitCheckAlgorithm, ActsExamples::IAlgorithm>(m, "HpsRefitCheckAlgorithm");
+    ACTS_PYTHON_STRUCT(c, inputTracks, inputProtoTracks, inputProtoOrigin, inputParticles,
+                       inputMeasurementParticlesMap, inputJavaTracks, beamSpot, field,
+                       expectedFittedTracks, expectedFitFailures, expectedUnmatchedTracks);
+    alg.def_property_readonly("nEvents", &HpsRefitCheckAlgorithm::nEvents)
+        .def_property_readonly("nProtoTracks", &HpsRefitCheckAlgorithm::nProtoTracks)
+        .def_property_readonly("nFittedTracks", &HpsRefitCheckAlgorithm::nFittedTracks)
+        .def_property_readonly("nFitFailures", &HpsRefitCheckAlgorithm::nFitFailures)
+        .def_property_readonly("nUnmatchedTracks", &HpsRefitCheckAlgorithm::nUnmatchedTracks)
+        .def_property_readonly("nJavaCompared", &HpsRefitCheckAlgorithm::nJavaCompared)
+        .def_property_readonly("nJavaWithoutPerigee", &HpsRefitCheckAlgorithm::nJavaWithoutPerigee);
+  }
+
+  // The file-level Kalman beam spot lookup: the chain needs the beam spot before the run starts
+  // (the fitter's referenceSurface), while the creator asserts constancy during the run.
+  m.def(
+      "readKalmanBeamSpot",
+      [](const std::string& input, const std::string& tracks, std::size_t maxEvents,
+         double tolerance) { return readKalmanBeamSpot(input, tracks, maxEvents, tolerance); },
+      "input"_a, "tracks"_a = "KalmanFullTracks", "maxEvents"_a = std::size_t(0),
+      "tolerance"_a = 1e-6,
+      "The Kalman beam spot of an hps-java recon file: the AtPerigee TrackState reference point "
+      "(tracking frame, mm). Throws when the points disagree; found=false when there is none.");
+  {
+    py::class_<KalmanBeamSpot>(m, "KalmanBeamSpot")
+        .def_readonly("position", &KalmanBeamSpot::position)
+        .def_readonly("found", &KalmanBeamSpot::found)
+        .def_readonly("nTracks", &KalmanBeamSpot::nTracks)
+        .def_readonly("nEvents", &KalmanBeamSpot::nEvents);
+  }
+}
+
+}  // namespace hpsacts::python

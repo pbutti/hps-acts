@@ -21,6 +21,15 @@ HpsMeasurementMaker::HpsMeasurementMaker(const Config& cfg,
   }
   // The mapper reads nothing from the geometry but the sensor lookup (surfaces + geometry ids) and
   // the frame; re-derive both from the tracking geometry on every initialize.
+
+  // Handle keys from the constructor (the stock pattern): the Sequencer checks the whiteboard
+  // consistency of every element's handles when it is ADDED, before initialize() runs.
+  m_clusters.initialize(m_cfg.inputClusters);
+  m_clusterTruth.initialize(m_cfg.inputClusterTruth);
+  m_measurements.initialize(m_cfg.outputMeasurements);
+  m_measurementParticlesMap.initialize(m_cfg.outputMeasurementParticlesMap);
+  m_particleMeasurementsMap.initialize(m_cfg.outputParticleMeasurementsMap);
+  m_clusterToMeasurement.initialize(m_cfg.outputClusterToMeasurement);
 }
 
 ActsExamples::ProcessCode HpsMeasurementMaker::initialize() {
@@ -30,13 +39,6 @@ ActsExamples::ProcessCode HpsMeasurementMaker::initialize() {
   m_mapper = std::make_unique<HpsMeasurementMapper>(
       mapperCfg,
       std::make_shared<SensorLookup>(SensorLookup::fromTrackingGeometry(*m_cfg.geometry)));
-
-  m_clusters.initialize(m_cfg.inputClusters);
-  m_clusterTruth.initialize(m_cfg.inputClusterTruth);
-  m_measurements.initialize(m_cfg.outputMeasurements);
-  m_measurementParticlesMap.initialize(m_cfg.outputMeasurementParticlesMap);
-  m_particleMeasurementsMap.initialize(m_cfg.outputParticleMeasurementsMap);
-  m_clusterToMeasurement.initialize(m_cfg.outputClusterToMeasurement);
 
   ACTS_INFO("mapping clusters onto " << m_mapper->lookup().size() << " sensors, plane tolerance "
                                      << m_cfg.planeTolerance << " mm"
@@ -96,9 +98,12 @@ ActsExamples::ProcessCode HpsMeasurementMaker::execute(
   }
 
   m_measurements(ctx, std::move(measurements));
+  // invert BEFORE the move (bug fixed 2026-12-10: the particle-measurements map was always empty,
+  // because it was inverted from the moved-from map; nothing consumed it in the skeleton chain)
+  auto particleMeasurementsMap =
+      ActsExamples::invertIndexMultimap<ActsExamples::SimBarcode>(measurementParticlesMap);
   m_measurementParticlesMap(ctx, std::move(measurementParticlesMap));
-  m_particleMeasurementsMap(
-      ctx, ActsExamples::invertIndexMultimap<ActsExamples::SimBarcode>(measurementParticlesMap));
+  m_particleMeasurementsMap(ctx, std::move(particleMeasurementsMap));
   m_clusterToMeasurement(ctx, std::move(clusterToMeasurement));
   return ActsExamples::ProcessCode::SUCCESS;
 }

@@ -17,6 +17,7 @@ import acts  # noqa: F401
 import acts.examples  # noqa: F401
 
 from ._hpsacts import (  # noqa: F401
+    BeamSpotMismatch,
     BuildOptions,
     FieldMapConfig,
     Frame,
@@ -24,14 +25,20 @@ from ._hpsacts import (  # noqa: F401
     HpsLcioCheckAlgorithm,
     HpsLcioReader,
     HpsMeasurementMaker,
+    HpsProtoTrackCreator,
+    HpsRefitCheckAlgorithm,
     HpsSensor,
     HpsTrackingGeometry,
+    KalmanBeamSpot,
+    ProtoTrackSource,
     buildTrackingGeometry,
     loadFieldMap,
     parseFrame,
+    readKalmanBeamSpot,
 )
 
 __all__ = [
+    "BeamSpotMismatch",
     "BuildOptions",
     "FieldMapConfig",
     "Frame",
@@ -39,9 +46,14 @@ __all__ = [
     "HpsLcioCheckAlgorithm",
     "HpsLcioReader",
     "HpsMeasurementMaker",
+    "HpsProtoTrackCreator",
+    "HpsRefitCheckAlgorithm",
     "HpsSensor",
     "HpsTrackingGeometry",
+    "KalmanBeamSpot",
+    "ProtoTrackSource",
     "buildTrackingGeometry",
     "loadFieldMap",
     "parseFrame",
+    "readKalmanBeamSpot",
 ]

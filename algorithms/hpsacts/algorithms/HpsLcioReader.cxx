@@ -61,6 +61,13 @@ HpsLcioReader::HpsLcioReader(const Config& cfg, Acts::Logging::Level level)
                                          m_cfg.expectedEvents, m_cfg.input,
                                          m_eventNumbers.size()));
   }
+  // Handle keys from the constructor (the stock pattern): the Sequencer checks the whiteboard
+  // consistency of every element's handles when it is ADDED, before initialize() runs.
+  m_particles.initialize(m_cfg.particlesOut);
+  m_clusters.initialize(m_cfg.clustersOut);
+  m_clusterTruth.initialize(m_cfg.clusterTruthOut);
+  m_javaTracks.initialize(m_cfg.javaTracksOut);
+  m_eventInfo.initialize(m_cfg.eventInfoOut);
 }
 
 std::pair<std::size_t, std::size_t> HpsLcioReader::availableEvents() const {
@@ -73,12 +80,6 @@ ActsExamples::ProcessCode HpsLcioReader::initialize() {
     m_reader.reset(IOIMPL::LCFactory::getInstance()->createLCReader());
     m_reader->open(m_cfg.input.c_str());
     m_next = 0;
-
-    m_particles.initialize(m_cfg.particlesOut);
-    m_clusters.initialize(m_cfg.clustersOut);
-    m_clusterTruth.initialize(m_cfg.clusterTruthOut);
-    m_javaTracks.initialize(m_cfg.javaTracksOut);
-    m_eventInfo.initialize(m_cfg.eventInfoOut);
   } catch (const std::exception& e) {
     ACTS_ERROR("failed to open " << m_cfg.input << ": " << e.what());
     return ActsExamples::ProcessCode::ABORT;
