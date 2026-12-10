@@ -1,0 +1,241 @@
+{
+  "description": "Expectations of the HPS refit monitoring summary (HpsFitComparisonWriter JSON) for the first 200 events of the 4816-event single-muon muon_filt_readout_recon.slcio (v10-dev geometry, branch lcio-reader). Measured 2026-12-10; tolerances are for regression monitoring: a change of java source, geometry, material, field or conventions must move these; the counts are exact (the chain is deterministic).",
+  "chain_arguments": {
+    "expected_proto_tracks": 194,
+    "expected_fitted_tracks": 194,
+    "expected_java_compared": 186
+  },
+  "exact": {
+    "nEvents": 200,
+    "nProtoTracks": 194,
+    "nFittedTracks": 194,
+    "nFitFailures": 0,
+    "nUnmatchedTracks": 0,
+    "nJavaCompared": 186,
+    "nHits": 2294,
+    "nHitsWithJavaState": 2238,
+    "nHitsWithSimHit": 2294,
+    "nBadPulls": 0,
+    "nTracksWithoutReferenceSurface": 0
+  },
+  "checks": [
+    {
+      "key": "pullsActsVsTruth.d0.mean",
+      "expect": -0.008685696686015532,
+      "tol": 0.05
+    },
+    {
+      "key": "pullsActsVsTruth.d0.rms",
+      "expect": 0.8809150508094836,
+      "tol": 0.1
+    },
+    {
+      "key": "pullsActsVsTruth.z0.mean",
+      "expect": -0.11227803324864852,
+      "tol": 0.05
+    },
+    {
+      "key": "pullsActsVsTruth.z0.rms",
+      "expect": 0.9157783503073152,
+      "tol": 0.1
+    },
+    {
+      "key": "pullsActsVsTruth.phi.mean",
+      "expect": 0.13521487720345834,
+      "tol": 0.05
+    },
+    {
+      "key": "pullsActsVsTruth.phi.rms",
+      "expect": 1.0246786955219376,
+      "tol": 0.1
+    },
+    {
+      "key": "pullsActsVsTruth.theta.mean",
+      "expect": -0.05563266150500401,
+      "tol": 0.05
+    },
+    {
+      "key": "pullsActsVsTruth.theta.rms",
+      "expect": 1.0223340566336399,
+      "tol": 0.1
+    },
+    {
+      "key": "pullsActsVsTruth.qOverP.mean",
+      "expect": -0.09655494517042552,
+      "tol": 0.05
+    },
+    {
+      "key": "pullsActsVsTruth.qOverP.rms",
+      "expect": 1.149347841905163,
+      "tol": 0.1
+    },
+    {
+      "key": "pullsJavaVsTruth.d0.mean",
+      "expect": 0.0011889009635358894,
+      "tol": 0.05
+    },
+    {
+      "key": "pullsJavaVsTruth.d0.rms",
+      "expect": 0.8791551125627215,
+      "tol": 0.1
+    },
+    {
+      "key": "pullsJavaVsTruth.z0.mean",
+      "expect": -0.08021301544350769,
+      "tol": 0.05
+    },
+    {
+      "key": "pullsJavaVsTruth.z0.rms",
+      "expect": 0.8932148538216618,
+      "tol": 0.1
+    },
+    {
+      "key": "pullsJavaVsTruth.phi.mean",
+      "expect": 0.0831378672626532,
+      "tol": 0.05
+    },
+    {
+      "key": "pullsJavaVsTruth.phi.rms",
+      "expect": 0.9785006882074679,
+      "tol": 0.1
+    },
+    {
+      "key": "pullsJavaVsTruth.theta.mean",
+      "expect": -0.034621639981599735,
+      "tol": 0.05
+    },
+    {
+      "key": "pullsJavaVsTruth.theta.rms",
+      "expect": 0.9867339917225785,
+      "tol": 0.1
+    },
+    {
+      "key": "pullsJavaVsTruth.qOverP.mean",
+      "expect": -0.1571144073093172,
+      "tol": 0.05
+    },
+    {
+      "key": "pullsJavaVsTruth.qOverP.rms",
+      "expect": 1.054076022672778,
+      "tol": 0.1
+    },
+    {
+      "key": "chi2PerNdf.acts.mean",
+      "expect": 1.4438096017113615,
+      "tol": 0.15
+    },
+    {
+      "key": "chi2PerNdf.acts.median",
+      "expect": 1.0249639238630022,
+      "tol": 0.15
+    },
+    {
+      "key": "chi2PerNdf.acts.q05",
+      "expect": 0.26463266781398226,
+      "tol": 0.15
+    },
+    {
+      "key": "chi2PerNdf.acts.q95",
+      "expect": 3.743320846557617,
+      "tol": 0.15
+    },
+    {
+      "key": "chi2PerNdf.java.mean",
+      "expect": 1.8702007050281202,
+      "tol": 0.2
+    },
+    {
+      "key": "chi2PerNdf.actsOfJavaCompared.mean",
+      "expect": 1.2830984165225339,
+      "tol": 0.15
+    },
+    {
+      "key": "chi2PerNdf.java.median",
+      "expect": 1.3658865292867024,
+      "tol": 0.2
+    },
+    {
+      "key": "chi2PerNdf.actsOfJavaCompared.median",
+      "expect": 1.038786252339681,
+      "tol": 0.15
+    },
+    {
+      "key": "actsVsJava.d0.rms",
+      "expect": 0.12352552730073084,
+      "tol": 0.04
+    },
+    {
+      "key": "actsVsJava.d0.mean",
+      "expect": 0.004404518050222274,
+      "tol": 0.04
+    },
+    {
+      "key": "actsVsJava.z0.rms",
+      "expect": 0.00679865096510162,
+      "tol": 0.003
+    },
+    {
+      "key": "actsVsJava.z0.mean",
+      "expect": -0.0005734971637211813,
+      "tol": 0.003
+    },
+    {
+      "key": "actsVsJava.phi.rms",
+      "expect": 0.0012753004996348607,
+      "tol": 0.0007
+    },
+    {
+      "key": "actsVsJava.phi.mean",
+      "expect": -7.715990223036109e-06,
+      "tol": 0.0007
+    },
+    {
+      "key": "actsVsJava.theta.rms",
+      "expect": 6.027228772402374e-05,
+      "tol": 7e-05
+    },
+    {
+      "key": "actsVsJava.theta.mean",
+      "expect": -5.69106247814335e-06,
+      "tol": 7e-05
+    },
+    {
+      "key": "actsVsJava.qOverP.rms",
+      "expect": 0.025234082328675026,
+      "tol": 0.01
+    },
+    {
+      "key": "actsVsJava.qOverP.mean",
+      "expect": 0.0033001086662112914,
+      "tol": 0.01
+    },
+    {
+      "key": "clusterVsSimhit.perSensor.*.wMean",
+      "absmax": 0.001,
+      "comment": "the cluster-vs-simhit w residual vanishes on this self-consistent sample; per-sensor means stay at the um level (a rare Geant4 mid-step sim hit sits ~30 um off-plane: 1 of 2294 rows here, shifting its sensor mean to 0.4 um). A geometry mismatch of the cluster and sim-hit planes shows up at the mm scale (v10-dev clusters on Pass2FEE: 2 mm), far above this limit"
+    },
+    {
+      "key": "clusterVsSimhit.perSensor.*.wRms",
+      "absmax": 0.05
+    },
+    {
+      "key": "clusterVsSimhit.perLayer.*.uMean",
+      "absmax": 0.02
+    },
+    {
+      "key": "clusterVsSimhit.perLayer.*.uRms",
+      "absmax": 0.03
+    }
+  ],
+  "required": [
+    "pullsActsVsTruth.t.rms",
+    "pullsJavaVsTruth.theta.rms",
+    "chi2PerNdf.actsHitsConvention.mean",
+    "chi2PerNdf.actsOfJavaCompared.median",
+    "actsVsJava.qOverP.rms",
+    "clusterVsSimhit.perSensor.*.uMean",
+    "clusterVsSimhit.perLayer.*.n",
+    "nHitsWithJavaState",
+    "nTracksWithoutReferenceSurface"
+  ]
+}

@@ -16,7 +16,7 @@ Usage:
         [--fieldmap MAP.dat] [--events N] [--source {truth}] [--min-hits N]
         [--beam-spot X,Y,Z] [--sigma-d0 MM] [--sigma-z0 MM] [--sigma-phi RAD] [--sigma-theta RAD]
         [--sigma-rel-p FRACTION] [--cov-inflation F] [--seed N] [--no-multiple-scattering]
-        [--energy-loss] [--fitter-debug]
+        [--energy-loss] [--fitter-debug] [--monitoring OUT.root] [--no-monitoring]
 
 The field map is REQUIRED for the fit: --fieldmap, else the hps-acts default
 data/fieldmaps/334acm3_8kg_corrected_unfolded_scaled_1.06172.dat, else the chain fails with a
@@ -120,6 +120,14 @@ def parse_args():
     ap.add_argument("--expected-seed-failures", type=int, default=1000,
                     help="allow at most N seeding failures: very soft secondaries that cannot be "
                          "propagated to the perigee (18 over the whole muon sample)")
+    # monitoring (plan 3b Component 6): HpsFitComparisonWriter, on by default
+    ap.add_argument("--monitoring", nargs="?", const="hps_refit_monitoring.root",
+                    default="hps_refit_monitoring.root", metavar="OUT.root",
+                    help="HpsFitComparisonWriter output ROOT file (default: on, "
+                         "hps_refit_monitoring.root in the working directory; the JSON summary "
+                         "goes next to it, .root -> .json)")
+    ap.add_argument("--no-monitoring", action="store_true",
+                    help="run without HpsFitComparisonWriter (no trees, no JSON summary)")
     return ap.parse_args()
 
 
@@ -244,6 +252,24 @@ def main():
     check(isinstance(refit_check, acts.examples.IAlgorithm),
           "HpsRefitCheckAlgorithm is not an acts.examples.IAlgorithm")
 
+    # the standing monitoring (plan 3b Component 6): per-track/per-hit ROOT trees + JSON summary,
+    # on by default (--no-monitoring turns it off). Needs the hps-acts ROOT build (HPSACTS_HAVE_ROOT).
+    monitor = None
+    if args.monitoring is not None and not args.no_monitoring:
+        if not hasattr(hpsacts, "HpsFitComparisonWriter"):
+            print("ERROR: hpsacts.HpsFitComparisonWriter is missing: hps-acts was built without "
+                  "ROOT (HPSACTS_HAVE_ROOT). Rebuild with ROOT on CMAKE_PREFIX_PATH, or pass "
+                  "--no-monitoring", file=sys.stderr)
+            return 1
+        mon_cfg = hpsacts.HpsFitComparisonWriter.Config()
+        mon_cfg.geometry = geo
+        mon_cfg.beamSpot = beam_spot       # the same perigee as the fitter and the refit check
+        mon_cfg.field = field
+        mon_cfg.filePath = args.monitoring
+        monitor = hpsacts.HpsFitComparisonWriter(mon_cfg, acts.logging.INFO)
+        check(isinstance(monitor, acts.examples.IAlgorithm),
+              "HpsFitComparisonWriter is not an acts.examples.IAlgorithm")
+
     # the stock ACTS performance writer (ROOT-free; histograms via PythonTrackFitterPerformanceWriter,
     # the deprecated alias the plan names)
     writer_cfg = acts.examples.PythonTrackParameterPerformanceWriter.Config()
@@ -271,6 +297,8 @@ def main():
     seq.addAlgorithm(fitter)
     seq.addAlgorithm(matcher)
     seq.addAlgorithm(refit_check)
+    if monitor is not None:
+        seq.addAlgorithm(monitor)
     seq.addWriter(writer)
     seq.run()
 
@@ -294,6 +322,14 @@ def main():
     if args.expected_java_compared:
         check(refit_check.nJavaCompared == args.expected_java_compared,
               f"expected {args.expected_java_compared} Java comparisons, got {refit_check.nJavaCompared}")
+    if monitor is not None:
+        # the writer counts every track of the output container; the refit check only the ones it
+        # could validate (reference surface + truth match). Its exact counts live in the JSON.
+        check(monitor.nFittedTracks >= refit_check.nFittedTracks,
+              f"monitoring writer saw {monitor.nFittedTracks} fitted tracks, fewer than the "
+              f"{refit_check.nFittedTracks} the refit check validated")
+        print(f"refit chain: monitoring written to {monitor.summaryPath} "
+              f"({monitor.nHits} hit rows)")
     if full_file:
         check(maker.nMeasurements == 57332, f"expected 57332 measurements, got {maker.nMeasurements}")
 

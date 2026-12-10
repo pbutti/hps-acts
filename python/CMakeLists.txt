@@ -89,3 +89,22 @@ set_tests_properties(python_truth_refit_chain PROPERTIES
   SKIP_REGULAR_EXPRESSION "HPSACTS_SKIP"
   PASS_REGULAR_EXPRESSION "HPS REFIT CHAIN PASSED"
   FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# The standing monitoring test (plan section 3b, Component 6): the refit chain with
+# HpsFitComparisonWriter (ROOT trees + JSON summary) over the first 200 events, then the JSON
+# checked against the committed expectations (tests/monitoring_expectations.json: exact counts,
+# loose pull/chi2/residual tolerances, the w-residual geometry consistency at 1e-9).
+add_test(NAME python_monitoring_chain
+         COMMAND ${Python_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/monitoring_chain_test.py
+                 --input ${HPSACTS_TEST_SLCIO}
+                 --geometry ${PROJECT_SOURCE_DIR}/data/geometry/HPS_Run2021Pass1_v10-dev_14272_geometry.json
+                 --fieldmap ${PROJECT_SOURCE_DIR}/data/fieldmaps/334acm3_8kg_corrected_unfolded_scaled_1.06172.dat
+                 --events 200
+                 --monitoring ${CMAKE_CURRENT_BINARY_DIR}/monitoring_test/hps_refit_monitoring.root
+                 --expectations ${CMAKE_CURRENT_SOURCE_DIR}/tests/monitoring_expectations.json)
+set_tests_properties(python_monitoring_chain PROPERTIES
+  LABELS "python;data"
+  ENVIRONMENT_MODIFICATION "PYTHONPATH=path_list_prepend:${HPSACTS_PYTHON_DIR}"
+  SKIP_REGULAR_EXPRESSION "HPSACTS_SKIP"
+  PASS_REGULAR_EXPRESSION "MONITORING TEST PASSED"
+  FAIL_REGULAR_EXPRESSION "FAIL:")
