@@ -6,6 +6,8 @@
 //   hps_clusters        std::vector<hpsacts::StripCluster>   detector frame, cluster order
 //   hps_java_tracks     std::vector<hpsacts::JavaTrack>      KalmanFullTracks + truth match
 //   hps_cluster_truth   std::vector<hpsacts::ClusterTruth>   one entry per cluster
+//   hps_sim_hits        std::vector<hpsacts::SimHitInfo>     TrackerHits positions, detector
+//                       frame, SimTrackerHit collection order (empty if the collection is absent)
 //   particles           ActsExamples::SimParticleContainer   tracking frame, MCParticle order
 //   hps_event_info      hpsacts::HpsEventInfo                run / LCIO event / detector
 //
@@ -58,6 +60,7 @@ class HpsLcioReader final : public ActsExamples::IReader {
     std::string clustersOut = "hps_clusters";
     std::string javaTracksOut = "hps_java_tracks";
     std::string clusterTruthOut = "hps_cluster_truth";
+    std::string simHitsOut = "hps_sim_hits";
     std::string particlesOut = "particles";
     std::string eventInfoOut = "hps_event_info";
     /// Abort in initialize() if the file has a different number of events (0: no check).
@@ -106,6 +109,7 @@ class HpsLcioReader final : public ActsExamples::IReader {
                                                                                   "Particles"};
   ActsExamples::WriteDataHandle<ClusterContainer> m_clusters{this, "Clusters"};
   ActsExamples::WriteDataHandle<ClusterTruthContainer> m_clusterTruth{this, "ClusterTruth"};
+  ActsExamples::WriteDataHandle<SimHitContainer> m_simHits{this, "SimHits"};
   ActsExamples::WriteDataHandle<JavaTrackContainer> m_javaTracks{this, "JavaTracks"};
   ActsExamples::WriteDataHandle<HpsEventInfo> m_eventInfo{this, "EventInfo"};
 };

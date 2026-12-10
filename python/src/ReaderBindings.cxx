@@ -16,7 +16,7 @@ void addReaders(py::module_& m) {
   ACTS_PYTHON_DECLARE_READER(
       HpsLcioReader, m, "HpsLcioReader",  //
       input, clusters, tracks, trackToParticle, mcParticles, simHits, rawToSim,  //
-      clustersOut, javaTracksOut, clusterTruthOut, particlesOut, eventInfoOut,   //
+      clustersOut, javaTracksOut, clusterTruthOut, simHitsOut, particlesOut, eventInfoOut,   //
       expectedEvents, logEvery, allowOutOfOrder);
 
   // The whiteboard check of the reader chain: spelled-out declareAlgorithm (like

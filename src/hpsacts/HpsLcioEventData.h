@@ -57,6 +57,18 @@ struct ClusterTruth {
   std::vector<std::uint32_t> simHits;    // indices into the SimTrackerHit collection
 };
 
+/// One SimTrackerHit of the LCIO "TrackerHits" collection, as far as the monitoring needs it
+/// (HpsFitComparisonWriter's cluster-vs-simhit residuals). The position is the DETECTOR frame,
+/// exactly as LCIO stores it; mapping to a sensor surface is the consumer's job (HpsMeasurementMaker
+/// pattern: the reader does no geometry).
+struct SimHitInfo {
+  Acts::Vector3 position = Acts::Vector3::Zero();  ///< [mm], detector frame
+  double time = 0.;                                 ///< [ns]
+};
+
+/// One entry per SimTrackerHit, in LCIO collection order (ClusterTruth::simHits indexes it).
+using SimHitContainer = std::vector<SimHitInfo>;
+
 /// Run/event bookkeeping of one read event.
 struct HpsEventInfo {
   std::int32_t runNumber = 0;

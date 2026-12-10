@@ -66,6 +66,7 @@ HpsLcioReader::HpsLcioReader(const Config& cfg, Acts::Logging::Level level)
   m_particles.initialize(m_cfg.particlesOut);
   m_clusters.initialize(m_cfg.clustersOut);
   m_clusterTruth.initialize(m_cfg.clusterTruthOut);
+  m_simHits.initialize(m_cfg.simHitsOut);
   m_javaTracks.initialize(m_cfg.javaTracksOut);
   m_eventInfo.initialize(m_cfg.eventInfoOut);
 }
@@ -159,18 +160,44 @@ ActsExamples::ProcessCode HpsLcioReader::decode(const ActsExamples::AlgorithmCon
     auto* clustersCol = event.getCollection(m_cfg.clusters);
     auto* tracksCol = event.getCollection(m_cfg.tracks);
     auto* particlesCol = event.getCollection(m_cfg.mcParticles);
-    // optional: truth relations
+    // optional: truth relations. The SimTrackerHit positions are decoded independently of the
+    // relations (HpsFitComparisonWriter's cluster-vs-simhit residuals): an event without
+    // SVTTrueHitRelations still gets its sim hits (hps_sim_hits).
     const EVENT::LCCollection* trackToParticleCol = nullptr;
     const EVENT::LCCollection* rawToSimCol = nullptr;
     const EVENT::LCCollection* simHitsCol = nullptr;
     if ((trackToParticleCol = findCollection(event, m_cfg.trackToParticle)) == nullptr) {
       ACTS_WARNING("no '" << m_cfg.trackToParticle << "' collection: Java tracks carry no match");
     }
-    if ((simHitsCol = findCollection(event, m_cfg.simHits)) == nullptr ||
-        (rawToSimCol = findCollection(event, m_cfg.rawToSim)) == nullptr) {
-      simHitsCol = rawToSimCol = nullptr;
+    simHitsCol = findCollection(event, m_cfg.simHits);
+    if (simHitsCol == nullptr) {
+      ACTS_WARNING("no '" << m_cfg.simHits << "' collection: no sim-hit positions on the whiteboard");
+    }
+    if (simHitsCol == nullptr || (rawToSimCol = findCollection(event, m_cfg.rawToSim)) == nullptr) {
+      rawToSimCol = nullptr;
       ACTS_WARNING("no '" << m_cfg.rawToSim << "' or '" << m_cfg.simHits
                           << "' collection: clusters carry no truth");
+    }
+
+    // --- sim hits (detector frame, as stored; one entry per SimTrackerHit, collection order) ---
+    SimHitContainer simHits;
+    if (simHitsCol != nullptr) {
+      simHits.reserve(simHitsCol->getNumberOfElements());
+      for (int i = 0; i < simHitsCol->getNumberOfElements(); ++i) {
+        auto* sim = dynamic_cast<const EVENT::SimTrackerHit*>(simHitsCol->getElementAt(i));
+        if (sim == nullptr) {
+          // keep the collection indexing: ClusterTruth::simHits counts positions, not entries
+          ACTS_WARNING("SimTrackerHit " << i << " of '" << m_cfg.simHits
+                                        << "' is not a SimTrackerHit: zeroed");
+        }
+        const double* p = sim != nullptr ? sim->getPosition() : nullptr;
+        SimHitInfo info;
+        if (p != nullptr) {
+          info.position = Acts::Vector3(p[0], p[1], p[2]);
+          info.time = sim->getTime();
+        }
+        simHits.push_back(info);
+      }
     }
 
     // --- particles (tracking frame) ------------------------------------------
@@ -322,6 +349,7 @@ ActsExamples::ProcessCode HpsLcioReader::decode(const ActsExamples::AlgorithmCon
     m_particles(ctx, std::move(particles));
     m_clusters(ctx, std::move(clusters));
     m_clusterTruth(ctx, std::move(truth));
+    m_simHits(ctx, std::move(simHits));
     m_javaTracks(ctx, std::move(javaTracks));
     m_eventInfo(ctx, std::move(info));
   } catch (const std::exception& e) {

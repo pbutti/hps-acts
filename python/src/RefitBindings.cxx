@@ -1,5 +1,6 @@
 #include "HpsActsBindings.h"
 #include "hpsacts/HpsBeamSpot.h"
+#include "hpsacts/algorithms/HpsFitComparisonWriter.h"
 #include "hpsacts/algorithms/HpsProtoTrackCreator.h"
 #include "hpsacts/algorithms/HpsRefitCheckAlgorithm.h"
 
@@ -79,6 +80,26 @@ void addRefit(pybind11::module_& m) {
         .def_readonly("nTracks", &KalmanBeamSpot::nTracks)
         .def_readonly("nEvents", &KalmanBeamSpot::nEvents);
   }
+
+#ifdef HPSACTS_HAVE_ROOT
+  // The standing monitoring of the refit chain (plan section 3b, Component 6): per-track and
+  // per-hit ROOT trees plus a fixed-key JSON summary. Needs ROOT (CMake found it, or this block
+  // would not be compiled); HpsRefitCheckAlgorithm stays the printed CTest validation.
+  {
+    auto [alg, c] = declareAlgorithm<HpsFitComparisonWriter, ActsExamples::IAlgorithm>(
+        m, "HpsFitComparisonWriter");
+    ACTS_PYTHON_STRUCT(c, filePath, summaryPath, geometry, beamSpot, field,
+                       javaStatePlaneTolerance, inputTracks, inputProtoTracks, inputProtoOrigin,
+                       inputParticles, inputMeasurementParticlesMap, inputJavaTracks,
+                       inputClusters, inputClusterTruth, inputClusterToMeasurement, inputSimHits,
+                       inputEventInfo);
+    alg.def_property_readonly("nEvents", &HpsFitComparisonWriter::nEvents)
+        .def_property_readonly("nFittedTracks", &HpsFitComparisonWriter::nFittedTracks)
+        .def_property_readonly("nJavaCompared", &HpsFitComparisonWriter::nJavaCompared)
+        .def_property_readonly("nHits", &HpsFitComparisonWriter::nHits)
+        .def_property_readonly("summaryPath", &HpsFitComparisonWriter::summaryPath);
+  }
+#endif
 }
 
 }  // namespace hpsacts::python
