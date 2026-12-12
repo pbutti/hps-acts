@@ -108,3 +108,24 @@ set_tests_properties(python_monitoring_chain PROPERTIES
   SKIP_REGULAR_EXPRESSION "HPSACTS_SKIP"
   PASS_REGULAR_EXPRESSION "MONITORING TEST PASSED"
   FAIL_REGULAR_EXPRESSION "FAIL:")
+
+# The java-source refit chain (plan section 3b, `java` source, 2026-12-12): refit the tracks
+# hps-java actually produces, with exactly Java's hit content, seeded from the track's own
+# AtPerigee TrackState. Same runner, own expectations (tests/java_refit_expectations.json):
+# the java-source invariants are exact (nProtoTracks = KalmanFullTracks count, nFitFailures = 0,
+# nHitsMismatchJava = 0: the fitted ACTS track carries exactly the Java track's hits) and the
+# ACTS-Java agreement is far tighter than the truth chain's (both fitters see the same hits).
+add_test(NAME python_java_refit_chain
+         COMMAND ${Python_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/monitoring_chain_test.py
+                 --input ${HPSACTS_TEST_SLCIO}
+                 --geometry ${PROJECT_SOURCE_DIR}/data/geometry/HPS_Run2021Pass1_v10-dev_14272_geometry.json
+                 --fieldmap ${PROJECT_SOURCE_DIR}/data/fieldmaps/334acm3_8kg_corrected_unfolded_scaled_1.06172.dat
+                 --events 200
+                 --monitoring ${CMAKE_CURRENT_BINARY_DIR}/monitoring_test/java_refit_monitoring.root
+                 --expectations ${CMAKE_CURRENT_SOURCE_DIR}/tests/java_refit_expectations.json)
+set_tests_properties(python_java_refit_chain PROPERTIES
+  LABELS "python;data"
+  ENVIRONMENT_MODIFICATION "PYTHONPATH=path_list_prepend:${HPSACTS_PYTHON_DIR}"
+  SKIP_REGULAR_EXPRESSION "HPSACTS_SKIP"
+  PASS_REGULAR_EXPRESSION "MONITORING TEST PASSED"
+  FAIL_REGULAR_EXPRESSION "FAIL:")

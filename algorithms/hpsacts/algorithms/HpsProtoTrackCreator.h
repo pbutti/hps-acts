@@ -12,13 +12,19 @@
 //   hps_proto_origin        std::vector<std::int32_t>   0-based index of the origin: the particle
 //                           (truth mode) / the Java track (java mode, later)
 //
-// `truth` mode (this implementation): one proto track per MCParticle with at least `minHits`
+// `truth` mode (implemented): one proto track per MCParticle with at least `minHits`
 // measurements (from particle_measurements_map, shared/no-truth measurements skipped), initial
 // parameters = truth smeared at a PerigeeSurface centred on the Kalman beam spot (the framework-free
 // hpsacts::makeTruthProtoTracks; unit tests cover the math).
 //
-// `java` mode: NOT IMPLEMENTED, on purpose (decided 2026-12-10: truth first, java second on the
-// same refit chain). Selecting it throws "not implemented yet" from the constructor.
+// `java` mode (implemented, sequencer plan section 3b, config design 2026-12-12): one proto track
+// per hps-java KalmanFullTracks track, with exactly Java's own hit content (clusterIndices through
+// hps_cluster_to_measurement), sorted along the beam. The initial parameters are configurable
+// (initialParameters): the track's AtPerigee state (java: HpsTrackParams conversion at the beam-spot
+// perigee, covariance x javaCovInflation^2) or the truth of the matched particle smeared like the
+// truth source (TruthSmeared). The start location is the AtPerigee state only (decided 2026-12-12,
+// user: AtFirstHit is not needed). `hps_proto_origin[i]` = the Java track index. The
+// framework-free hpsacts::makeJavaProtoTracks carries the logic; unit tests cover it.
 //
 // Beam spot (tracking frame): the AtPerigee TrackState reference points of hps_java_tracks ARE the
 // Kalman beam spot (measured 2026-12-10: constant (-1.1, 0, 0) mm on the muon sample). Default:
@@ -26,6 +32,7 @@
 // override vector replaces the lookup (the states are still checked against it). The mismatch
 // policy is configurable: warn or abort.
 #include "hpsacts/HpsGeometry.h"
+#include "hpsacts/HpsJavaProtoTracks.h"
 #include "hpsacts/HpsLcioEventData.h"
 #include "hpsacts/HpsTruthProtoTracks.h"
 
@@ -57,10 +64,10 @@ struct AlgorithmContext;
 
 namespace hpsacts {
 
-/// Where the initial parameters come from.
+/// Where the proto tracks (the hit lists) come from.
 enum class ProtoTrackSource {
-  Truth,  ///< smeared truth parameters, one proto track per MCParticle (implemented)
-  Java,   ///< hps-java KalmanFullTracks (NOT implemented yet; decided 2026-12-10)
+  Truth,  ///< one per MCParticle, from the particle-measurements map (implemented)
+  Java,   ///< one per hps-java KalmanFullTracks track, Java's own hits (implemented)
 };
 
 /// What to do when two AtPerigee reference points disagree.
@@ -89,9 +96,17 @@ class HpsProtoTrackCreator final : public ActsExamples::IAlgorithm {
     std::string inputParticleMeasurementsMap = "particle_measurements_map";
     std::string inputMeasurements = "measurements";
     std::string inputJavaTracks = "hps_java_tracks";
+    /// cluster -> measurement index map of HpsMeasurementMaker; java source only.
+    std::string inputClusterToMeasurement = "hps_cluster_to_measurement";
     std::string outputProtoTracks = "hps_proto_tracks";
     std::string outputInitialParameters = "hps_initial_parameters";
     std::string outputProtoOrigin = "hps_proto_origin";
+    // java-source settings (hpsacts::JavaSeedingConfig; see HpsJavaProtoTracks.h)
+    /// Initial parameters of the java-source proto tracks: java TrackState or smeared truth
+    /// of the matched particle. Truth source ignores this (it always smears truth).
+    JavaSeedParameters initialParameters = JavaSeedParameters::TruthSmeared;
+    /// Java-seed 5x5 parameter covariance scale (cov * javaCovInflation^2).
+    double javaCovInflation = 10.;
     // truth-mode settings (hpsacts::TruthSeedingConfig; see HpsTruthProtoTracks.h)
     std::size_t minHits = 6;
     double sigmaD0 = 0.5;      ///< smearing [mm]
@@ -129,6 +144,15 @@ class HpsProtoTrackCreator final : public ActsExamples::IAlgorithm {
   std::size_t nBelowMinHits() const { return m_nBelowMinHits.load(); }
   std::size_t nSeedFailures() const { return m_nSeedFailures.load(); }
   std::size_t nBeamSpotMismatches() const { return m_nBeamSpotMismatches.load(); }
+  // java-source totals, for tests
+  std::size_t nUnmappedHits() const { return m_nUnmappedHits.load(); }
+  std::size_t nUnmappedClusters() const { return m_nUnmappedClusters.load(); }
+  std::size_t nMissingPerigee() const { return m_nMissingPerigee.load(); }
+  std::size_t nWithoutBLocal() const { return m_nWithoutBLocal.load(); }
+  std::size_t nPivotMismatches() const { return m_nPivotMismatches.load(); }
+  std::size_t nDuplicateMeasurements() const { return m_nDuplicateMeasurements.load(); }
+  std::size_t nJavaSeeds() const { return m_nJavaSeeds.load(); }
+  std::size_t nTruthSeeds() const { return m_nTruthSeeds.load(); }
   bool beamSpotFound() const { return m_beamSpotFound; }
   const Acts::Vector3& beamSpot() const { return m_beamSpot; }
 
@@ -154,6 +178,14 @@ class HpsProtoTrackCreator final : public ActsExamples::IAlgorithm {
   mutable std::atomic<std::size_t> m_nBelowMinHits{0};
   mutable std::atomic<std::size_t> m_nSeedFailures{0};
   mutable std::atomic<std::size_t> m_nBeamSpotMismatches{0};
+  mutable std::atomic<std::size_t> m_nUnmappedHits{0};
+  mutable std::atomic<std::size_t> m_nUnmappedClusters{0};
+  mutable std::atomic<std::size_t> m_nMissingPerigee{0};
+  mutable std::atomic<std::size_t> m_nWithoutBLocal{0};
+  mutable std::atomic<std::size_t> m_nPivotMismatches{0};
+  mutable std::atomic<std::size_t> m_nDuplicateMeasurements{0};
+  mutable std::atomic<std::size_t> m_nJavaSeeds{0};
+  mutable std::atomic<std::size_t> m_nTruthSeeds{0};
 
   ActsExamples::ReadDataHandle<ActsExamples::SimParticleContainer> m_particles{this,
                                                                                 "Particles"};
@@ -162,6 +194,8 @@ class HpsProtoTrackCreator final : public ActsExamples::IAlgorithm {
   ActsExamples::ReadDataHandle<ActsExamples::MeasurementContainer> m_measurements{this,
                                                                                    "Measurements"};
   ActsExamples::ReadDataHandle<JavaTrackContainer> m_javaTracks{this, "JavaTracks"};
+  ActsExamples::ReadDataHandle<std::vector<std::int32_t>> m_clusterToMeasurement{
+      this, "ClusterToMeasurement"};
   ActsExamples::WriteDataHandle<ActsExamples::ProtoTrackContainer> m_protoTracks{this,
                                                                                   "ProtoTracks"};
   ActsExamples::WriteDataHandle<ActsExamples::TrackParametersContainer> m_initialParameters{

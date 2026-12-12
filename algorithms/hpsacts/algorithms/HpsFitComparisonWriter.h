@@ -24,6 +24,8 @@
 // numbers can be diffed between runs and encoded in CTest:
 //   nEvents, nProtoTracks, nFittedTracks, nFitFailures, nUnmatchedTracks, nJavaCompared, nHits,
 //   nHitsWithJavaState, nHitsWithSimHit, nBadPulls, nTracksWithoutReferenceSurface,
+//   nHitsMismatchJava (fitted tracks whose ACTS nHits differs from the matched Java track's
+//   nHits = ndf + 5; 0 on java-source chains by construction, the Java-dropped hits on truth),
 //   pullsActsVsTruth.<param>.{mean,rms,median,q05,q95,min,max,n}   (d0,z0,phi,theta,qOverP,t)
 //   pullsJavaVsTruth.<param>.{...}                                 (d0,z0,phi,theta,qOverP)
 //   chi2PerNdf.{acts,actsHitsConvention,java,actsOfJavaCompared}.{...}
@@ -119,6 +121,7 @@ class HpsFitComparisonWriter final : public ActsExamples::IAlgorithm {
   std::size_t nFittedTracks() const { return m_nFittedTracks.load(); }
   std::size_t nJavaCompared() const { return m_nJavaCompared.load(); }
   std::size_t nHits() const { return m_nHits.load(); }
+  std::size_t nHitsMismatchJava() const { return m_nHitsMismatchJava.load(); }
   /// The JSON summary path as used by finalize().
   std::string summaryPath() const;
 
@@ -156,6 +159,7 @@ class HpsFitComparisonWriter final : public ActsExamples::IAlgorithm {
   /// fitted tracks without a reference surface (row written with fitStatus = 1, no parameters)
   mutable std::atomic<std::size_t> m_nNoReferenceSurface{0};
   mutable std::atomic<std::size_t> m_nJavaCompared{0};
+  mutable std::atomic<std::size_t> m_nHitsMismatchJava{0};
   mutable std::atomic<std::size_t> m_nHits{0};
   mutable std::atomic<std::size_t> m_nHitsWithJavaState{0};
   mutable std::atomic<std::size_t> m_nHitsWithSimHit{0};

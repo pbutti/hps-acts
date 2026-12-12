@@ -62,6 +62,14 @@ target_compile_definitions(test_truth_prototracks PRIVATE BOOST_TEST_DYN_LINK)
 add_test(NAME truth_prototracks COMMAND test_truth_prototracks)
 set_tests_properties(truth_prototracks PROPERTIES LABELS prototracks)
 
+# Java proto tracks + java/truth-smeared seeds (HpsJavaProtoTracks, plan section 3b Component 4
+# `java` source, config design 2026-12-12); synthetic, no input files
+add_executable(test_java_prototracks test_java_prototracks.cxx)
+target_link_libraries(test_java_prototracks PRIVATE hpsacts Boost::unit_test_framework)
+target_compile_definitions(test_java_prototracks PRIVATE BOOST_TEST_DYN_LINK)
+add_test(NAME java_prototracks COMMAND test_java_prototracks)
+set_tests_properties(java_prototracks PROPERTIES LABELS prototracks)
+
 # Patched C++ LCIO reader vs lcsim on the Track/TrackState records of an hps-java file (bLocal position, cov,
 # reference point). The fixture dumps the tracks as lcsim reads them (needs java, the hps-java distribution jar and
 # the detector in tools/lcsim-cache; skipped otherwise). Without that dump the test still runs its intrinsic checks.

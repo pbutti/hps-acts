@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
 """The HPS refit chain (sequencer plan, section 3b): the first ACTS fit of hps-java clusters.
 
-    HpsLcioReader -> HpsMeasurementMaker -> HpsProtoTrackCreator (source: truth)
+    HpsLcioReader -> HpsMeasurementMaker -> HpsProtoTrackCreator (source: truth | java)
         -> stock TrackFittingAlgorithm (ACTS Kalman) -> TrackTruthMatcher
         -> HpsRefitCheckAlgorithm (printed validation) + PythonTrackParameterPerformanceWriter
 
-Milestone 1 of the plan: refit the hps-java strip clusters with the ACTS Kalman fitter, seeded
-from smeared MC truth, and validate geometry, field, material and the parameter conventions via
-truth (chi2/ndf ~ 1, pulls ~ N(0,1)) and against the hps-java KalmanFullTracks reference. Proto
-track creation is a separate algorithm (HpsProtoTrackCreator) so the stock fitter stays untouched
-and the later `java` source can reuse the same refit chain.
+Milestone 1 of the plan (source truth): refit the hps-java strip clusters with the ACTS Kalman
+fitter, seeded from smeared MC truth, and validate geometry, field, material and the parameter
+conventions via truth (chi2/ndf ~ 1, pulls ~ N(0,1)) and against the hps-java KalmanFullTracks
+reference. The java source (sequencer plan section 3b, 2026-12-12) refits the tracks hps-java
+ACTUALLY produces, with exactly Java's own hit content; the initial parameters are configurable
+(--initial-params java: the track's AtPerigee TrackState, covariance x --java-cov-inflation^2;
+--initial-params truth: the matched particle's truth, smeared like the truth source). The start
+location is the AtPerigee state only (decided 2026-12-12: AtFirstHit is not needed). Proto track creation is a separate algorithm (HpsProtoTrackCreator) so the stock fitter stays
+untouched and both sources reuse the same refit chain.
 
 Usage:
     hps_refit_chain.py --input FILE.slcio --geometry DET_geometry.json
-        [--fieldmap MAP.dat] [--events N] [--source {truth}] [--min-hits N]
+        [--fieldmap MAP.dat] [--events N] [--source {truth,java}] [--min-hits N]
+        [--initial-params {java,truth}] [--java-cov-inflation F]
         [--beam-spot X,Y,Z] [--sigma-d0 MM] [--sigma-z0 MM] [--sigma-phi RAD] [--sigma-theta RAD]
         [--sigma-rel-p FRACTION] [--cov-inflation F] [--seed N] [--no-multiple-scattering]
         [--energy-loss] [--fitter-debug] [--monitoring OUT.root] [--no-monitoring]
@@ -86,9 +91,17 @@ def parse_args():
     ap.add_argument("--input", required=True, help="hps-java recon slcio (patched LCIO reads it directly)")
     ap.add_argument("--geometry", required=True, help="SVT geometry JSON of the same detector (hps-java exporter)")
     ap.add_argument("--fieldmap", help=f"HPS field map .dat (default: {DEFAULT_FIELDMAP})")
-    ap.add_argument("--source", choices=["truth"], default="truth",
-                    help="proto-track source (the 'java' source is not implemented yet: the "
-                         "HpsProtoTrackCreator rejects it with a clear error)")
+    ap.add_argument("--source", choices=["truth", "java"], default="truth",
+                    help="proto-track source: 'truth' = one proto track per MCParticle; "
+                         "'java' = one per hps-java KalmanFullTracks track, with exactly "
+                         "Java's own hit content")
+    ap.add_argument("--initial-params", choices=["truth", "java"], default="java",
+                    help="java source only: initial parameters from the track's own "
+                         "AtPerigee TrackState ('java') or the truth of the matched "
+                         "particle, smeared like the truth source ('truth')")
+    ap.add_argument("--java-cov-inflation", type=float, default=10.0,
+                    help="java TrackState seeds: 5x5 parameter covariance scale "
+                         "(cov * inflation^2)")
     ap.add_argument("--events", type=int, default=0, help="process only the first N events (0: all)")
     ap.add_argument("--log-every", type=int, default=0, help="reader progress every N events")
     # beam spot and seeding
@@ -138,10 +151,6 @@ def main():
     if missing:
         print(f"HPSACTS_SKIP {' and '.join(missing)} does not exist")
         return 0
-    if args.source == "java":
-        print("ERROR: proto-track source 'java' is not implemented yet (sequencer plan section 3b, "
-              "Component 4: truth first, java second on the same refit chain)", file=sys.stderr)
-        return 1
 
     # --- tracking geometry (tracking frame by default; the mapper rotates the clusters) --------
     geo = hpsacts.buildTrackingGeometry(args.geometry, hpsacts.BuildOptions(frame=hpsacts.Frame.Tracking),
@@ -189,7 +198,8 @@ def main():
     check(isinstance(maker, acts.examples.IAlgorithm), "HpsMeasurementMaker is not an acts.examples.IAlgorithm")
 
     creator_cfg = hpsacts.HpsProtoTrackCreator.Config()
-    creator_cfg.source = hpsacts.ProtoTrackSource.Truth
+    creator_cfg.source = (hpsacts.ProtoTrackSource.Truth if args.source == "truth"
+                          else hpsacts.ProtoTrackSource.Java)
     creator_cfg.geometry = geo
     creator_cfg.field = field
     creator_cfg.beamSpotFromFile = False   # the chain resolved the beam spot above
@@ -204,6 +214,12 @@ def main():
     creator_cfg.randomSeed = args.seed
     creator_cfg.expectedProtoTracks = args.expected_proto_tracks
     creator_cfg.expectedSeedFailures = args.expected_seed_failures
+    if args.source == "java":
+        creator_cfg.inputClusterToMeasurement = "hps_cluster_to_measurement"
+        creator_cfg.initialParameters = (hpsacts.JavaSeedParameters.TruthSmeared
+                                        if args.initial_params == "truth"
+                                        else hpsacts.JavaSeedParameters.Java)
+        creator_cfg.javaCovInflation = args.java_cov_inflation
     creator = hpsacts.HpsProtoTrackCreator(creator_cfg, acts.logging.INFO)
     check(isinstance(creator, acts.examples.IAlgorithm), "HpsProtoTrackCreator is not an acts.examples.IAlgorithm")
 
@@ -304,11 +320,17 @@ def main():
 
     # --- summary and checks ---------------------------------------------------------------------
     full_file = args.events <= 0
+    proto_desc = (f"{creator.nProtoTracks} truth proto tracks "
+                  f"({creator.nEventsWithProto} events with tracks, {creator.nBelowMinHits} "
+                  f"particles below min-hits, {creator.nSharedMeasurements} shared measurements)"
+                  if args.source == "truth" else
+                  f"{creator.nProtoTracks} java proto tracks ({creator.nJavaSeeds} TrackState "
+                  f"seeds, {creator.nTruthSeeds} truth-smeared seeds, "
+                  f"{creator.nUnmappedHits} hits not on a cluster, "
+                  f"{creator.nUnmappedClusters} hits on a dropped cluster)")
     print(f"refit chain: {check_alg.nEvents} events, {check_alg.nClusters} clusters -> "
           f"{maker.nMeasurements} measurements ({maker.nDropped} dropped, {maker.nFlagged} flagged), "
-          f"max |w| {maker.maxAbsW:.3e} mm, {creator.nProtoTracks} truth proto tracks "
-          f"({creator.nEventsWithProto} events with tracks, {creator.nBelowMinHits} particles below "
-          f"min-hits, {creator.nSharedMeasurements} shared measurements), "
+          f"max |w| {maker.maxAbsW:.3e} mm, {proto_desc}, "
           f"{refit_check.nFittedTracks} fitted ({refit_check.nFitFailures} fit failures), "
           f"{refit_check.nJavaCompared} Java comparisons")
     check(check_alg.nTrackHitsUnmapped == 0, f"{check_alg.nTrackHitsUnmapped} track hits are not on a cluster")
@@ -319,6 +341,25 @@ def main():
           "proto tracks and initial parameter sets differ")
     check(creator.nBeamSpotMismatches == 0, f"{creator.nBeamSpotMismatches} beam-spot mismatches")
     check(refit_check.nUnmatchedTracks == 0, f"{refit_check.nUnmatchedTracks} fitted tracks without truth match")
+    if args.source == "java":
+        # Java's hit content must be preserved exactly: every track hit maps to a cluster,
+        # the maker dropped nothing, and the fitted ACTS track carries exactly the Java
+        # track's hits (the writer's per-track invariance counter)
+        check(creator.nUnmappedHits == 0, f"{creator.nUnmappedHits} java track hits are not on a cluster")
+        check(creator.nUnmappedClusters == 0,
+              f"{creator.nUnmappedClusters} java track hits are on a dropped cluster")
+        check(creator.nDuplicateMeasurements == 0,
+              f"{creator.nDuplicateMeasurements} repeated measurement indices in the java hit lists")
+        if args.initial_params == "java":  # only TrackState seeds need the AtPerigee state
+            check(creator.nMissingPerigee == 0,
+                  f"{creator.nMissingPerigee} java tracks without AtPerigee state (seed skipped)")
+            check(creator.nPivotMismatches == 0,
+                  f"{creator.nPivotMismatches} AtPerigee pivot mismatches")
+            check(creator.nWithoutBLocal == 0, f"{creator.nWithoutBLocal} java tracks without bLocal")
+        if monitor is not None:
+            check(monitor.nHitsMismatchJava == 0,
+                  f"{monitor.nHitsMismatchJava} fitted tracks with nHits != javaNdf + 5: "
+                  "the refit did not carry exactly the Java track's hit content")
     if args.expected_java_compared:
         check(refit_check.nJavaCompared == args.expected_java_compared,
               f"expected {args.expected_java_compared} Java comparisons, got {refit_check.nJavaCompared}")

@@ -37,8 +37,13 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <random>
 #include <utility>
 #include <vector>
+
+namespace Acts {
+class PerigeeSurface;
+}  // namespace Acts
 
 namespace hpsacts {
 
@@ -117,6 +122,15 @@ Acts::BoundTrackParameters truthParametersAtPerigee(
     const Acts::MagneticFieldContext& mctx,
     const std::shared_ptr<const Acts::MagneticFieldProvider>& field = nullptr,
     double planeTolerance = 1e-4);
+
+/// Gaussian-smeared seed parameters + seed covariance from exact truth parameters at
+/// PerigeeSurface(beamSpot) (the ldmx-sw TruthSeedProcessor pattern). The five draws happen
+/// in the fixed order d0, z0, phi, theta, q/p on `rng`, on the shared `perigee` surface.
+/// makeTruthProtoTracks (truth source) and makeJavaProtoTracks (java source, TruthSmeared
+/// seeds) both call this, so the two sources smear identically.
+Acts::BoundTrackParameters smearedTruthSeed(
+    const Acts::BoundTrackParameters& truth, const TruthSeedingConfig& config,
+    const std::shared_ptr<const Acts::PerigeeSurface>& perigee, std::mt19937_64& rng);
 
 /// Proto tracks + smeared truth seeds for one event. Deterministic for a given (input, config,
 /// eventSeed). `stats` (optional) receives the per-event counts.

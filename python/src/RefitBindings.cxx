@@ -15,10 +15,17 @@ void addRefit(pybind11::module_& m) {
   using namespace pybind11::literals;
   // Proto-track source and beam-spot mismatch policy of HpsProtoTrackCreator
   py::enum_<ProtoTrackSource>(m, "ProtoTrackSource",
-                              "Where HpsProtoTrackCreator takes the hit list and the initial "
-                              "parameters from: truth (implemented) or java (later)")
+                              "Where HpsProtoTrackCreator takes the hit lists from: one proto "
+                              "track per MCParticle (truth) or one per hps-java "
+                              "KalmanFullTracks track, with Java's own hits (java)")
       .value("Truth", ProtoTrackSource::Truth)
       .value("Java", ProtoTrackSource::Java);
+  py::enum_<JavaSeedParameters>(m, "JavaSeedParameters",
+                                "Where the initial parameters of a java-source proto track come "
+                                "from: the track's own TrackState (java) or the truth of the "
+                                "matched particle, smeared like the truth source (TruthSmeared)")
+      .value("TruthSmeared", JavaSeedParameters::TruthSmeared)
+      .value("Java", JavaSeedParameters::Java);
   py::enum_<BeamSpotMismatch>(m, "BeamSpotMismatch",
                               "What HpsProtoTrackCreator does when two AtPerigee reference points "
                               "disagree")
@@ -31,9 +38,10 @@ void addRefit(pybind11::module_& m) {
         declareAlgorithm<HpsProtoTrackCreator, ActsExamples::IAlgorithm>(m, "HpsProtoTrackCreator");
     ACTS_PYTHON_STRUCT(c, source, geometry, beamSpotFromFile, beamSpot, beamSpotTolerance,
                        beamSpotMismatch, inputParticles, inputParticleMeasurementsMap,
-                       inputMeasurements, inputJavaTracks, outputProtoTracks,
-                       outputInitialParameters, outputProtoOrigin, minHits, sigmaD0, sigmaZ0,
-                       sigmaPhi, sigmaTheta, sigmaRelP, covInflation, sigmaTime, randomSeed, field,
+                       inputMeasurements, inputJavaTracks, inputClusterToMeasurement,
+                       outputProtoTracks, outputInitialParameters, outputProtoOrigin, minHits,
+                       sigmaD0, sigmaZ0, sigmaPhi, sigmaTheta, sigmaRelP, covInflation,
+                       sigmaTime, randomSeed, field, initialParameters, javaCovInflation,
                        expectedProtoTracks, expectedSharedMeasurements, expectedSeedFailures);
     alg.def_property_readonly("nEvents", &HpsProtoTrackCreator::nEvents)
         .def_property_readonly("nProtoTracks", &HpsProtoTrackCreator::nProtoTracks)
@@ -43,6 +51,15 @@ void addRefit(pybind11::module_& m) {
         .def_property_readonly("nBelowMinHits", &HpsProtoTrackCreator::nBelowMinHits)
         .def_property_readonly("nSeedFailures", &HpsProtoTrackCreator::nSeedFailures)
         .def_property_readonly("nBeamSpotMismatches", &HpsProtoTrackCreator::nBeamSpotMismatches)
+        .def_property_readonly("nUnmappedHits", &HpsProtoTrackCreator::nUnmappedHits)
+        .def_property_readonly("nUnmappedClusters", &HpsProtoTrackCreator::nUnmappedClusters)
+        .def_property_readonly("nMissingPerigee", &HpsProtoTrackCreator::nMissingPerigee)
+        .def_property_readonly("nWithoutBLocal", &HpsProtoTrackCreator::nWithoutBLocal)
+        .def_property_readonly("nPivotMismatches", &HpsProtoTrackCreator::nPivotMismatches)
+        .def_property_readonly("nDuplicateMeasurements",
+                               &HpsProtoTrackCreator::nDuplicateMeasurements)
+        .def_property_readonly("nJavaSeeds", &HpsProtoTrackCreator::nJavaSeeds)
+        .def_property_readonly("nTruthSeeds", &HpsProtoTrackCreator::nTruthSeeds)
         .def_property_readonly("beamSpotFound", &HpsProtoTrackCreator::beamSpotFound)
         .def_property_readonly("beamSpot", &HpsProtoTrackCreator::beamSpot);
   }
@@ -97,6 +114,7 @@ void addRefit(pybind11::module_& m) {
         .def_property_readonly("nFittedTracks", &HpsFitComparisonWriter::nFittedTracks)
         .def_property_readonly("nJavaCompared", &HpsFitComparisonWriter::nJavaCompared)
         .def_property_readonly("nHits", &HpsFitComparisonWriter::nHits)
+        .def_property_readonly("nHitsMismatchJava", &HpsFitComparisonWriter::nHitsMismatchJava)
         .def_property_readonly("summaryPath", &HpsFitComparisonWriter::summaryPath);
   }
 #endif

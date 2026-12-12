@@ -528,6 +528,12 @@ ActsExamples::ProcessCode HpsFitComparisonWriter::execute(
       m_chi2PerNdfJava.push_back(javaChi2PerNdf);
       m_chi2PerNdfActsCompared.push_back(chi2PerNdfActs);
       m_nJavaCompared += 1;
+      // hit-content invariance: the fitted ACTS track must carry exactly the Java track's hits
+      // (ndf = nHits - 5) on java-source chains; on truth-source chains the difference is the
+      // hits Java's own fit dropped (counted per track, not per hit)
+      if (io.tNHits != io.tJavaNdf + 5) {
+        m_nHitsMismatchJava += 1;
+      }
     }
 
     m_nFittedTracks += 1;
@@ -684,6 +690,7 @@ ActsExamples::ProcessCode HpsFitComparisonWriter::finalize() {
   summary["nHitsWithJavaState"] = m_nHitsWithJavaState.load();
   summary["nHitsWithSimHit"] = m_nHitsWithSimHit.load();
   summary["nBadPulls"] = m_nBadPulls.load();
+  summary["nHitsMismatchJava"] = m_nHitsMismatchJava.load();
 
   for (int i = 0; i < 6; ++i) {
     summary["pullsActsVsTruth"][kPullNames[i]] = statBlock(m_pullsActs[i]);

@@ -16,13 +16,6 @@ namespace hpsacts {
 HpsProtoTrackCreator::HpsProtoTrackCreator(const Config& cfg,
                                            std::unique_ptr<const Acts::Logger> logger)
     : ActsExamples::IAlgorithm("HpsProtoTrackCreator", std::move(logger)), m_cfg(cfg) {
-  if (m_cfg.source == ProtoTrackSource::Java) {
-    // decided 2026-12-10: truth first, java second on the same refit chain
-    throw std::invalid_argument(
-        "HpsProtoTrackCreator: source 'java' is not implemented yet (the truth source is; the "
-        "java source seeds from a configurable Java TrackState, default AtFirstHit, with an "
-        "inflated Java covariance - sequencer plan section 3b, Component 4)");
-  }
   if (m_cfg.geometry == nullptr) {
     throw std::invalid_argument(
         "HpsProtoTrackCreator: no tracking geometry given (Config::geometry)");
@@ -34,6 +27,7 @@ HpsProtoTrackCreator::HpsProtoTrackCreator(const Config& cfg,
   m_particleMeasurementsMap.initialize(m_cfg.inputParticleMeasurementsMap);
   m_measurements.initialize(m_cfg.inputMeasurements);
   m_javaTracks.initialize(m_cfg.inputJavaTracks);
+  m_clusterToMeasurement.initialize(m_cfg.inputClusterToMeasurement);
   m_protoTracks.initialize(m_cfg.outputProtoTracks);
   m_initialParameters.initialize(m_cfg.outputInitialParameters);
   m_protoOrigin.initialize(m_cfg.outputProtoOrigin);
@@ -55,7 +49,17 @@ ActsExamples::ProcessCode HpsProtoTrackCreator::initialize() {
   ACTS_INFO("proto track creator: source "
             << (m_cfg.source == ProtoTrackSource::Truth ? "truth" : "java") << ", minHits "
             << m_cfg.minHits << ", beam spot "
-            << (m_cfg.beamSpotFromFile ? "from the first AtPerigee state" : "from config"));
+            << (m_cfg.beamSpotFromFile ? "from the first AtPerigee state" : "from config")
+            << (m_cfg.source == ProtoTrackSource::Java
+                    ? std::format(", initial parameters {}, Java covariance inflation {}",
+                                  m_cfg.initialParameters == JavaSeedParameters::TruthSmeared
+                                      ? "truth-smeared"
+                                      : "java TrackState",
+                                  m_cfg.javaCovInflation)
+                    : std::format(", smearing sigmas d0 {:.2f} z0 {:.2f} phi {:.2e} theta "
+                                  "{:.2e} relP {:.2e}",
+                                  m_cfg.sigmaD0, m_cfg.sigmaZ0, m_cfg.sigmaPhi, m_cfg.sigmaTheta,
+                                  m_cfg.sigmaRelP)));
   return ActsExamples::ProcessCode::SUCCESS;
 }
 
@@ -115,8 +119,9 @@ ActsExamples::ProcessCode HpsProtoTrackCreator::execute(
     return ActsExamples::ProcessCode::ABORT;
   }
 
-  // TruthSeedingInput: particles (barcode = index + 1), the particle-measurements map as plain
-  // pairs, and the beam coordinate of every measurement (its sensor centre).
+  // Particles and the beam coordinate of every measurement (its sensor centre): shared by
+  // both sources (the truth mode seeds the particles, the java mode the matched particle of
+  // each track; both sort along the beam coordinate).
   TruthSeedingInput input;
   input.particles.reserve(particles.size());
   for (const auto& particle : particles) {
@@ -168,46 +173,127 @@ ActsExamples::ProcessCode HpsProtoTrackCreator::execute(
   seedCfg.hypothesis = Acts::ParticleHypothesis::muon();
   seedCfg.field = m_cfg.field;
 
-  TruthSeedingStats stats;
-  auto seeded =
-      makeTruthProtoTracks(input, seedCfg, gctx, ctx.magFieldContext,
-                            m_cfg.randomSeed + 0x9E3779B97F4A7C15ULL * (ctx.eventNumber + 1),
-                            &stats);
+  const std::uint64_t eventSeed =
+      m_cfg.randomSeed + 0x9E3779B97F4A7C15ULL * (ctx.eventNumber + 1);
 
   // whiteboard containers: ProtoTrack = measurement indices, one initial parameter set and one
   // origin index per proto track (the stock TrackFittingAlgorithm requires equal counts).
   ActsExamples::ProtoTrackContainer protoTracks;
-  protoTracks.reserve(seeded.protoTracks.size());
-  for (auto& track : seeded.protoTracks) {
-    protoTracks.emplace_back(track.begin(), track.end());
+  ActsExamples::TrackParametersContainer initialParameters;
+  std::vector<std::int32_t> origins;
+  std::size_t nProtoTracks = 0;
+  std::size_t nBelowMinHits = 0;
+  std::size_t nSeedFailures = 0;
+  std::size_t nSharedMeasurements = 0;
+
+  if (m_cfg.source == ProtoTrackSource::Truth) {
+    TruthSeedingStats stats;
+    auto seeded = makeTruthProtoTracks(input, seedCfg, gctx, ctx.magFieldContext, eventSeed,
+                                       &stats);
+    protoTracks.reserve(seeded.protoTracks.size());
+    for (auto& track : seeded.protoTracks) {
+      protoTracks.emplace_back(track.begin(), track.end());
+    }
+    initialParameters = std::move(seeded.initialParameters);
+    origins.assign(seeded.origins.begin(), seeded.origins.end());
+    nProtoTracks = stats.nProtoTracks;
+    nBelowMinHits = stats.nBelowMinHits;
+    nSeedFailures = stats.nSeedFailures;
+    nSharedMeasurements = stats.nSharedMeasurements;
+  } else {
+    // JavaSeedingInput: the tracks with their AtPerigee state and matched particle, the
+    // cluster -> measurement map, the beam coordinates and the particles (truth-smeared seeds)
+    JavaSeedingInput jinput;
+    jinput.tracks.reserve(javaTracks.size());
+    for (const auto& javaTrack : javaTracks) {
+      JavaSeedTrack seedTrack;
+      seedTrack.clusterIndices = javaTrack.clusterIndices;
+      seedTrack.matchedParticle = javaTrack.matchedParticle;
+      for (const auto& state : javaTrack.states) {
+        if (state.location != toLcio(TrackStateLocation::AtPerigee)) {
+          continue;
+        }
+        seedTrack.perigee = JavaPerigeeState{state.params, state.cov, state.referencePoint,
+                                            state.bLocal};
+        break;
+      }
+      jinput.tracks.push_back(std::move(seedTrack));
+    }
+    jinput.clusterToMeasurement = m_clusterToMeasurement(ctx);
+    jinput.measurementBeamX = input.measurementBeamX;
+    jinput.particles = input.particles;
+
+    JavaSeedingConfig jcfg;
+    jcfg.parameters = m_cfg.initialParameters;
+    jcfg.minHits = m_cfg.minHits;
+    jcfg.beamSpot = seedCfg.beamSpot;
+    jcfg.covInflation = m_cfg.javaCovInflation;
+    jcfg.hypothesis = seedCfg.hypothesis;
+    jcfg.truth = seedCfg;
+
+    JavaSeedingStats stats;
+    auto seeded = makeJavaProtoTracks(jinput, jcfg, gctx, ctx.magFieldContext, eventSeed,
+                                       &stats);
+    protoTracks.reserve(seeded.protoTracks.size());
+    for (auto& track : seeded.protoTracks) {
+      protoTracks.emplace_back(track.begin(), track.end());
+    }
+    initialParameters = std::move(seeded.initialParameters);
+    origins.assign(seeded.origins.begin(), seeded.origins.end());
+    nProtoTracks = stats.nProtoTracks;
+    nBelowMinHits = stats.nBelowMinHits;
+    nSeedFailures = stats.nSeedFailures;
+    m_nUnmappedHits += stats.nUnmappedHits;
+    m_nUnmappedClusters += stats.nUnmappedClusters;
+    m_nMissingPerigee += stats.nMissingPerigee;
+    m_nWithoutBLocal += stats.nWithoutBLocal;
+    m_nPivotMismatches += stats.nPivotMismatches;
+    m_nDuplicateMeasurements += stats.nDuplicateMeasurements;
+    m_nJavaSeeds += stats.nJavaSeeds;
+    m_nTruthSeeds += stats.nTruthSeeds;
   }
-  std::vector<std::int32_t> origins(seeded.origins.begin(), seeded.origins.end());
 
   m_nEvents += 1;
-  m_nProtoTracks += seeded.protoTracks.size();
-  m_nInitialParameters += seeded.initialParameters.size();
-  if (!seeded.protoTracks.empty()) {
+  m_nProtoTracks += nProtoTracks;
+  m_nInitialParameters += initialParameters.size();
+  if (!protoTracks.empty()) {
     m_nEventsWithProto += 1;
   }
-  m_nSharedMeasurements += stats.nSharedMeasurements;
-  m_nBelowMinHits += stats.nBelowMinHits;
-  m_nSeedFailures += stats.nSeedFailures;
+  m_nSharedMeasurements += nSharedMeasurements;
+  m_nBelowMinHits += nBelowMinHits;
+  m_nSeedFailures += nSeedFailures;
 
   m_protoTracks(ctx, std::move(protoTracks));
-  m_initialParameters(ctx, std::move(seeded.initialParameters));
+  m_initialParameters(ctx, std::move(initialParameters));
   m_protoOrigin(ctx, std::move(origins));
   return ActsExamples::ProcessCode::SUCCESS;
 }
 
 ActsExamples::ProcessCode HpsProtoTrackCreator::finalize() {
-  ACTS_INFO("proto track creator: " << m_nProtoTracks.load() << " proto tracks ("
-                                    << m_nInitialParameters.load() << " initial parameter sets) in "
-                                    << m_nEvents.load() << " events (" << m_nEventsWithProto.load()
-                                    << " with proto tracks), " << m_nSharedMeasurements.load()
-                                    << " shared measurements skipped, " << m_nBelowMinHits.load()
-                                    << " particles below minHits, " << m_nSeedFailures.load()
-                                    << " seed failures, " << m_nBeamSpotMismatches.load()
-                                    << " beam-spot mismatches");
+  if (m_cfg.source == ProtoTrackSource::Java) {
+    ACTS_INFO("proto track creator: " << m_nProtoTracks.load() << " java proto tracks in "
+                                      << m_nEvents.load() << " events (" << m_nJavaSeeds.load()
+                                      << " TrackState seeds, " << m_nTruthSeeds.load()
+                                      << " truth-smeared seeds), " << m_nUnmappedHits.load()
+                                      << " hits not on a cluster, " << m_nUnmappedClusters.load()
+                                      << " hits on a dropped cluster, " << m_nBelowMinHits.load()
+                                      << " tracks below minHits, " << m_nMissingPerigee.load()
+                                      << " without AtPerigee state, " << m_nWithoutBLocal.load()
+                                      << " without bLocal, " << m_nPivotMismatches.load()
+                                      << " pivot mismatches, " << m_nSeedFailures.load()
+                                      << " seed failures, " << m_nDuplicateMeasurements.load()
+                                      << " duplicate measurements, " << m_nBeamSpotMismatches.load()
+                                      << " beam-spot mismatches");
+  } else {
+    ACTS_INFO("proto track creator: " << m_nProtoTracks.load() << " proto tracks ("
+                                      << m_nInitialParameters.load() << " initial parameter sets) in "
+                                      << m_nEvents.load() << " events (" << m_nEventsWithProto.load()
+                                      << " with proto tracks), " << m_nSharedMeasurements.load()
+                                      << " shared measurements skipped, " << m_nBelowMinHits.load()
+                                      << " particles below minHits, " << m_nSeedFailures.load()
+                                      << " seed failures, " << m_nBeamSpotMismatches.load()
+                                      << " beam-spot mismatches");
+  }
   bool ok = true;
   if (m_nProtoTracks.load() != m_nInitialParameters.load()) {
     ACTS_ERROR("proto tracks (" << m_nProtoTracks.load() << ") and initial parameters ("

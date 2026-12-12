@@ -76,6 +76,33 @@ Acts::BoundTrackParameters truthParametersAtPerigee(
   return std::move(propagated.value());
 }
 
+Acts::BoundTrackParameters smearedTruthSeed(
+    const Acts::BoundTrackParameters& truth, const TruthSeedingConfig& config,
+    const std::shared_ptr<const Acts::PerigeeSurface>& perigee, std::mt19937_64& rng) {
+  // Gaussian smearing of the truth at the perigee (ldmx-sw TruthSeedProcessor pattern)
+  auto gauss = [&rng]() { return std::normal_distribution<double>(0., 1.)(rng); };
+  Acts::BoundVector bound = truth.parameters();
+  bound[Acts::eBoundLoc0] += config.sigmaD0 * gauss();
+  bound[Acts::eBoundLoc1] += config.sigmaZ0 * gauss();
+  bound[Acts::eBoundPhi] += config.sigmaPhi * gauss();
+  bound[Acts::eBoundTheta] += config.sigmaTheta * gauss();
+  bound[Acts::eBoundQOverP] *= 1. + config.sigmaRelP * gauss();
+
+  // generous seed covariance, so the refit is never limited by the seed
+  const double sdQOverP =
+      config.covInflation * config.sigmaRelP * std::abs(bound[Acts::eBoundQOverP]);
+  Acts::BoundMatrix cov = Acts::BoundMatrix::Zero();
+  cov(Acts::eBoundLoc0, Acts::eBoundLoc0) = std::pow(config.covInflation * config.sigmaD0, 2);
+  cov(Acts::eBoundLoc1, Acts::eBoundLoc1) = std::pow(config.covInflation * config.sigmaZ0, 2);
+  cov(Acts::eBoundPhi, Acts::eBoundPhi) = std::pow(config.covInflation * config.sigmaPhi, 2);
+  cov(Acts::eBoundTheta, Acts::eBoundTheta) =
+      std::pow(config.covInflation * config.sigmaTheta, 2);
+  cov(Acts::eBoundQOverP, Acts::eBoundQOverP) = sdQOverP * sdQOverP;
+  cov(Acts::eBoundTime, Acts::eBoundTime) = config.sigmaTime * config.sigmaTime;
+
+  return Acts::BoundTrackParameters(perigee, bound, cov, config.hypothesis);
+}
+
 TruthProtoTracks makeTruthProtoTracks(const TruthSeedingInput& input,
                                       const TruthSeedingConfig& config,
                                       const Acts::GeometryContext& gctx,
@@ -155,30 +182,10 @@ TruthProtoTracks makeTruthProtoTracks(const TruthSeedingInput& input,
       return xa != xb ? xa < xb : a < b;
     });
 
-    // Gaussian smearing of the truth at the perigee (ldmx-sw TruthSeedProcessor pattern)
+    // Gaussian smearing of the truth at the perigee, on the event's shared perigee surface
     std::mt19937_64 rng(rngOf(particleIndex));
-    auto gauss = [&rng]() { return std::normal_distribution<double>(0., 1.)(rng); };
-    Acts::BoundVector bound = truth->parameters();
-    bound[Acts::eBoundLoc0] += config.sigmaD0 * gauss();
-    bound[Acts::eBoundLoc1] += config.sigmaZ0 * gauss();
-    bound[Acts::eBoundPhi] += config.sigmaPhi * gauss();
-    bound[Acts::eBoundTheta] += config.sigmaTheta * gauss();
-    bound[Acts::eBoundQOverP] *= 1. + config.sigmaRelP * gauss();
-
-    // generous seed covariance, so the refit is never limited by the seed
-    const double sdQOverP =
-        config.covInflation * config.sigmaRelP * std::abs(bound[Acts::eBoundQOverP]);
-    Acts::BoundMatrix cov = Acts::BoundMatrix::Zero();
-    cov(Acts::eBoundLoc0, Acts::eBoundLoc0) = std::pow(config.covInflation * config.sigmaD0, 2);
-    cov(Acts::eBoundLoc1, Acts::eBoundLoc1) = std::pow(config.covInflation * config.sigmaZ0, 2);
-    cov(Acts::eBoundPhi, Acts::eBoundPhi) = std::pow(config.covInflation * config.sigmaPhi, 2);
-    cov(Acts::eBoundTheta, Acts::eBoundTheta) =
-        std::pow(config.covInflation * config.sigmaTheta, 2);
-    cov(Acts::eBoundQOverP, Acts::eBoundQOverP) = sdQOverP * sdQOverP;
-    cov(Acts::eBoundTime, Acts::eBoundTime) = config.sigmaTime * config.sigmaTime;
-
     result.protoTracks.push_back(std::move(track));
-    result.initialParameters.emplace_back(perigee, bound, cov, config.hypothesis);
+    result.initialParameters.push_back(smearedTruthSeed(*truth, config, perigee, rng));
     result.origins.push_back(static_cast<std::uint32_t>(particleIndex));
     local.nProtoTracks += 1;
     local.nMeasurementsUsed += result.protoTracks.back().size();
