@@ -17,25 +17,53 @@ import acts  # noqa: F401
 import acts.examples  # noqa: F401
 
 from ._hpsacts import (  # noqa: F401
+    BeamSpotMismatch,
     BuildOptions,
     FieldMapConfig,
     Frame,
     HpsEventCounterAlgorithm,
+    JavaSeedParameters,
+    HpsLcioCheckAlgorithm,
+    HpsLcioReader,
+    HpsMeasurementMaker,
+    HpsProtoTrackCreator,
+    HpsRefitCheckAlgorithm,
     HpsSensor,
     HpsTrackingGeometry,
+    KalmanBeamSpot,
+    ProtoTrackSource,
     buildTrackingGeometry,
     loadFieldMap,
     parseFrame,
+    readKalmanBeamSpot,
 )
 
+# HpsFitComparisonWriter (the refit monitoring, plan section 3b Component 6) exists only in the ROOT
+# build (HPSACTS_HAVE_ROOT); the chain gives a clear error when it is missing.
+try:
+    from ._hpsacts import HpsFitComparisonWriter  # noqa: F401
+except ImportError:  # built without ROOT: the --monitoring option of the chains is unavailable
+    HpsFitComparisonWriter = None
+
 __all__ = [
+    "BeamSpotMismatch",
     "BuildOptions",
     "FieldMapConfig",
     "Frame",
     "HpsEventCounterAlgorithm",
+    "HpsFitComparisonWriter",
+    "JavaSeedParameters",
+    "HpsLcioCheckAlgorithm",
+    "HpsLcioReader",
+    "HpsMeasurementMaker",
+    "HpsProtoTrackCreator",
+    "HpsRefitCheckAlgorithm",
     "HpsSensor",
     "HpsTrackingGeometry",
+    "KalmanBeamSpot",
+    "ProtoTrackSource",
     "buildTrackingGeometry",
     "loadFieldMap",
     "parseFrame",
+    "readKalmanBeamSpot",
 ]

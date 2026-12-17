@@ -1,0 +1,234 @@
+{
+  "description": "Expectations of the HPS java-source refit chain (sequencer plan section 3b, java source, TrackState seeds (the AtPerigee state is the only start location, decided 2026-12-12)) for the first 200 events of the 4816-event single-muon muon_filt_readout_recon.slcio (v10-dev geometry). Measured 2026-12-12; same tolerance philosophy as monitoring_expectations.json: exact counts, loose pulls/chi2, the per-sensor w residual at the um level. The java-source invariants are exact here: nProtoTracks = number of KalmanFullTracks, nHitsMismatchJava = 0 (ACTS fits exactly Java's hits: nHits = javaNdf + 5), nFitFailures = 0.",
+  "chain_arguments": {
+    "source": "java",
+    "initial_params": "java",
+    "expected_proto_tracks": 186,
+    "expected_fitted_tracks": 186,
+    "expected_java_compared": 186
+  },
+  "exact": {
+    "nEvents": 200,
+    "nProtoTracks": 186,
+    "nFittedTracks": 186,
+    "nFitFailures": 0,
+    "nUnmatchedTracks": 0,
+    "nJavaCompared": 186,
+    "nHits": 2230,
+    "nHitsWithJavaState": 2230,
+    "nHitsWithSimHit": 2230,
+    "nBadPulls": 0,
+    "nTracksWithoutReferenceSurface": 0,
+    "nHitsMismatchJava": 0
+  },
+  "checks": [
+    {
+      "key": "pullsActsVsTruth.d0.mean",
+      "expect": -0.0650429110457253,
+      "tol": 0.05
+    },
+    {
+      "key": "pullsActsVsTruth.d0.rms",
+      "expect": 0.867351562979942,
+      "tol": 0.1
+    },
+    {
+      "key": "pullsActsVsTruth.z0.mean",
+      "expect": -0.07744627502620173,
+      "tol": 0.05
+    },
+    {
+      "key": "pullsActsVsTruth.z0.rms",
+      "expect": 0.8865269960449447,
+      "tol": 0.1
+    },
+    {
+      "key": "pullsActsVsTruth.phi.mean",
+      "expect": 0.20082453223971758,
+      "tol": 0.05
+    },
+    {
+      "key": "pullsActsVsTruth.phi.rms",
+      "expect": 0.9600927988702649,
+      "tol": 0.1
+    },
+    {
+      "key": "pullsActsVsTruth.theta.mean",
+      "expect": -0.03129924587816079,
+      "tol": 0.05
+    },
+    {
+      "key": "pullsActsVsTruth.theta.rms",
+      "expect": 0.9801342847303259,
+      "tol": 0.1
+    },
+    {
+      "key": "pullsActsVsTruth.qOverP.mean",
+      "expect": -0.14600185382327874,
+      "tol": 0.05
+    },
+    {
+      "key": "pullsActsVsTruth.qOverP.rms",
+      "expect": 1.0389408711155492,
+      "tol": 0.1
+    },
+    {
+      "key": "pullsJavaVsTruth.d0.mean",
+      "expect": 0.0011889009635358894,
+      "tol": 0.05
+    },
+    {
+      "key": "pullsJavaVsTruth.d0.rms",
+      "expect": 0.8791551125627215,
+      "tol": 0.1
+    },
+    {
+      "key": "pullsJavaVsTruth.z0.mean",
+      "expect": -0.08021301544350769,
+      "tol": 0.05
+    },
+    {
+      "key": "pullsJavaVsTruth.z0.rms",
+      "expect": 0.8932148538216618,
+      "tol": 0.1
+    },
+    {
+      "key": "pullsJavaVsTruth.phi.mean",
+      "expect": 0.0831378672626532,
+      "tol": 0.05
+    },
+    {
+      "key": "pullsJavaVsTruth.phi.rms",
+      "expect": 0.9785006882074679,
+      "tol": 0.1
+    },
+    {
+      "key": "pullsJavaVsTruth.theta.mean",
+      "expect": -0.034621639981599735,
+      "tol": 0.05
+    },
+    {
+      "key": "pullsJavaVsTruth.theta.rms",
+      "expect": 0.9867339917225785,
+      "tol": 0.1
+    },
+    {
+      "key": "pullsJavaVsTruth.qOverP.mean",
+      "expect": -0.1571144073093172,
+      "tol": 0.05
+    },
+    {
+      "key": "pullsJavaVsTruth.qOverP.rms",
+      "expect": 1.054076022672778,
+      "tol": 0.1
+    },
+    {
+      "key": "chi2PerNdf.acts.mean",
+      "expect": 1.1498876034845966,
+      "tol": 0.15
+    },
+    {
+      "key": "chi2PerNdf.acts.median",
+      "expect": 0.9326244990030924,
+      "tol": 0.15
+    },
+    {
+      "key": "chi2PerNdf.actsOfJavaCompared.mean",
+      "expect": 1.1498876034845966,
+      "tol": 0.15
+    },
+    {
+      "key": "chi2PerNdf.actsOfJavaCompared.median",
+      "expect": 0.9326244990030924,
+      "tol": 0.15
+    },
+    {
+      "key": "chi2PerNdf.java.mean",
+      "expect": 1.8702007050281202,
+      "tol": 0.2
+    },
+    {
+      "key": "chi2PerNdf.java.median",
+      "expect": 1.3658865292867024,
+      "tol": 0.2
+    },
+    {
+      "key": "actsVsJava.d0.mean",
+      "expect": -0.015738009028312353,
+      "tol": 0.007869004514156177
+    },
+    {
+      "key": "actsVsJava.d0.rms",
+      "expect": 0.02735233308154711,
+      "tol": 0.013676166540773554
+    },
+    {
+      "key": "actsVsJava.z0.mean",
+      "expect": 1.972439868600548e-05,
+      "tol": 9.86219934300274e-06
+    },
+    {
+      "key": "actsVsJava.z0.rms",
+      "expect": 0.0017035776206642049,
+      "tol": 0.0008517888103321024
+    },
+    {
+      "key": "actsVsJava.phi.mean",
+      "expect": 0.00018703540000639026,
+      "tol": 9.351770000319513e-05
+    },
+    {
+      "key": "actsVsJava.phi.rms",
+      "expect": 0.0003407441847385947,
+      "tol": 0.00017037209236929734
+    },
+    {
+      "key": "actsVsJava.theta.mean",
+      "expect": 1.02957098145692e-07,
+      "tol": 5.1478549072846e-08
+    },
+    {
+      "key": "actsVsJava.theta.rms",
+      "expect": 1.7160826033842315e-05,
+      "tol": 8.580413016921157e-06
+    },
+    {
+      "key": "actsVsJava.qOverP.mean",
+      "expect": -0.0001719983399799662,
+      "tol": 8.59991699899831e-05
+    },
+    {
+      "key": "actsVsJava.qOverP.rms",
+      "expect": 0.0067859811257558415,
+      "tol": 0.0033929905628779207
+    },
+    {
+      "key": "clusterVsSimhit.perSensor.*.wMean",
+      "absmax": 0.001
+    },
+    {
+      "key": "clusterVsSimhit.perSensor.*.wRms",
+      "absmax": 0.05
+    },
+    {
+      "key": "clusterVsSimhit.perLayer.*.uMean",
+      "absmax": 0.02
+    },
+    {
+      "key": "clusterVsSimhit.perLayer.*.uRms",
+      "absmax": 0.03
+    }
+  ],
+  "required": [
+    "pullsActsVsTruth.t.rms",
+    "pullsJavaVsTruth.theta.rms",
+    "chi2PerNdf.actsHitsConvention.mean",
+    "chi2PerNdf.actsOfJavaCompared.median",
+    "actsVsJava.qOverP.rms",
+    "clusterVsSimhit.perSensor.*.uMean",
+    "clusterVsSimhit.perLayer.*.n",
+    "nHitsWithJavaState",
+    "nTracksWithoutReferenceSurface",
+    "nHitsMismatchJava"
+  ]
+}
