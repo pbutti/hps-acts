@@ -189,7 +189,8 @@ HpsTrackingGeometry buildTrackingGeometry(SvtSpec specIn, const Acts::GeometryCo
                                                : Acts::Vector2(s.activeCenter.x(), s.activeCenter.y());
     auto bounds = std::make_shared<Acts::RectangleBounds>(Acts::Vector2(c.x() - hu, c.y() - hv),
                                                           Acts::Vector2(c.x() + hu, c.y() + hv));
-    auto material = std::make_shared<Acts::HomogeneousSurfaceMaterial>(sensorMaterialSlab(spec, s));
+    auto material =
+        std::make_shared<Acts::HomogeneousSurfaceMaterial>(sensorMaterialSlab(spec, s), kSensorMaterialSplitFactor);
     out.elements.push_back(std::make_shared<HpsSensorElement>(s, bounds, material, 2 * s.halfLengths.z()));
   }
   for (std::size_t i = 0; i < spec.sensors.size(); ++i) {

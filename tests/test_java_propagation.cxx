@@ -45,6 +45,10 @@
 #define BOOST_TEST_NO_MAIN
 #include "JavaPropagation.h"
 
+#include <Acts/Definitions/Common.hpp>
+#include <Acts/Definitions/Direction.hpp>
+#include <Acts/Material/ISurfaceMaterial.hpp>
+
 #include <cstdio>
 #include <iostream>
 
@@ -330,6 +334,29 @@ BOOST_AUTO_TEST_CASE(m1_silicon_x0) {
   }
   // hps-java's yScat layers (KalmanPatRecHPS): 14, the bottom layer-1 plane first
   BOOST_TEST(e.javaYScat.size() == 14u);
+}
+
+BOOST_AUTO_TEST_CASE(m2_material_split) {
+  // A sensor's slab is applied when the track LEAVES the sensor going forward (KalmanFitter PostUpdate; PreUpdate
+  // gets nothing) and when it arrives going backward: hps-java's convention (a site state is the state before its
+  // own sensor's scattering, see JavaPropagation.h), set by hpsacts::kSensorMaterialSplitFactor = 1. With the
+  // opposite split the first sensor's scattering drops out of the perigee covariance: theta pull rms 1.40 -> 1.92,
+  // sigma_theta ACTS/Java 1.01 -> 0.81 (docs/material_noise_preupdate_postupdate.md, section 0).
+  using Mode = Acts::MaterialUpdateMode;
+  const auto& e = env();
+  const Acts::Vector2 lp = Acts::Vector2::Zero();
+  for (const auto& el : e.geo.elements) {
+    BOOST_TEST_CONTEXT(el->spec().name) {
+      const Acts::ISurfaceMaterial* mat = el->surface().surfaceMaterial();
+      BOOST_TEST_REQUIRE(mat != nullptr);
+      const double full = mat->materialSlab(lp).thickness();
+      BOOST_TEST(full > 0.);
+      HPSACTS_CHECK_ABS(mat->materialSlab(lp, Acts::Direction::Forward(), Mode::PreUpdate).thickness(), 0., 1e-12);
+      HPSACTS_CHECK_ABS(mat->materialSlab(lp, Acts::Direction::Forward(), Mode::PostUpdate).thickness(), full, 1e-12);
+      HPSACTS_CHECK_ABS(mat->materialSlab(lp, Acts::Direction::Backward(), Mode::PreUpdate).thickness(), full, 1e-12);
+      HPSACTS_CHECK_ABS(mat->materialSlab(lp, Acts::Direction::Backward(), Mode::PostUpdate).thickness(), 0., 1e-12);
+    }
+  }
 }
 
 BOOST_AUTO_TEST_CASE(fixture_content) {

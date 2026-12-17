@@ -189,4 +189,13 @@ HpsTrackingGeometry buildTrackingGeometry(SvtSpec spec, const Acts::GeometryCont
 /// Homogeneous material slab of a sensor (all its slabs combined into one along w).
 Acts::MaterialSlab sensorMaterialSlab(const SvtSpec& spec, const SensorSpec& sensor);
 
+/// Pre/post split of each sensor's surface material (Acts::ISurfaceMaterial::factor). 1: the whole slab is applied
+/// when the track LEAVES the sensor going forward (KalmanFitter PostUpdate; PreUpdate gets nothing) and when it
+/// arrives going backward. This is hps-java's convention (a site state is the state before its own sensor's
+/// scattering) and puts the first sensor's scattering into the smoothed first state and the perigee covariance.
+/// It equals the ACTS default and is passed explicitly so that the fit convention does not depend on that default:
+/// 0 drops the first sensor's scattering from the perigee covariance (theta pull rms 1.40 -> 1.92).
+/// See docs/material_noise_preupdate_postupdate.md; guarded by test_java_propagation (m2_material_split).
+inline constexpr double kSensorMaterialSplitFactor = 1.0;
+
 }  // namespace hpsacts
