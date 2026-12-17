@@ -3,7 +3,7 @@
 # self-path detection silently resolved $HPSACTS_DIR to the CWD under zsh.
 # LCG_110 x86_64-el9-gcc14-opt (gcc 14.3, Python 3.13, ROOT 6.40.02 built with C++20, stock LCIO 2.23.02)
 # + ACTS v49.0.0 built locally with Python bindings and Examples (../acts-install-v49-lcg110)
-# + HPS-patched LCIO built against LCG_110 (../LCIO/install-lcg110, branch hps-lcsim-compat).
+# + HPS-patched LCIO built against LCG_110 (../LCIO/install-lcg110, pbutti/LCIO branch hps-lcsim-compat).
 # Fallback: env-key4hep.sh (key4hep 2026-04-08 + ../acts-install-v49 + ../LCIO/install).
 
 # Self path of this sourced file: bash, zsh, then best effort.
@@ -47,6 +47,16 @@ export ACTS_SOURCE_DIR="$_HPS_TOP/acts"
 export HPSACTS_BUILD_DIR="${HPSACTS_BUILD_DIR:-$HPSACTS_DIR/build-lcg110}"
 export PATH="$HPSACTS_BUILD_DIR/apps:$HPSACTS_DIR/tools:$PATH"
 export PYTHONPATH="$HPSACTS_BUILD_DIR/python${PYTHONPATH:+:$PYTHONPATH}"
-# HPS-patched LCIO (reads hps-java/lcsim files directly), in front of LCG's stock LCIO
-source "$_HPS_TOP/LCIO/env-hps-lcg110.sh"
+# HPS-patched LCIO (reads hps-java/lcsim files directly), in front of LCG's stock LCIO 2.23.02: branch
+# hps-lcsim-compat of github.com/pbutti/LCIO (= v02-23-02 + patches/lcio-v02-23-02-lcsim-v3-compat.patch), built
+# against this LCG_110 view and installed in ../LCIO/install-lcg110 (override with HPSACTS_LCIO_DIR).
+# ROOT_LIBRARY_PATH: ROOT/cppyy (pyLCIO) search it first.
+export HPSACTS_LCIO_DIR="${HPSACTS_LCIO_DIR:-$_HPS_TOP/LCIO/install-lcg110}"
+export LCIO="$HPSACTS_LCIO_DIR"
+export PATH="$LCIO/bin:$PATH"
+export LD_LIBRARY_PATH="$LCIO/lib64:$LD_LIBRARY_PATH"
+export ROOT_LIBRARY_PATH="$LCIO/lib64:$ROOT_LIBRARY_PATH"
+export PYTHONPATH="$LCIO/python:$PYTHONPATH"
+export ROOT_INCLUDE_PATH="$LCIO/include:$ROOT_INCLUDE_PATH"
+export CMAKE_PREFIX_PATH="$LCIO:$CMAKE_PREFIX_PATH"
 unset _HPS_TOP

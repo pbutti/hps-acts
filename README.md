@@ -14,7 +14,7 @@ this repository.
 
 On EL9 with CVMFS, `env.sh` sets everything up: the LCG_110 view (x86_64-el9-gcc14-opt), then ACTS v49 with Python
 bindings and Examples from `../acts-install-v49-lcg110` (override with `HPSACTS_ACTS_DIR`), then the patched LCIO
-from `../LCIO/install-lcg110`. `env-key4hep.sh` is the older key4hep 2026-04-08 setup, kept as a fallback.
+from `../LCIO/install-lcg110` (override with `HPSACTS_LCIO_DIR`). `env-key4hep.sh` is the older key4hep 2026-04-08 setup, kept as a fallback.
 
 ```bash
 # ACTS v49.0.0 (once)
@@ -24,6 +24,13 @@ cmake -S ../acts -B ../acts-build-lcg110 -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebI
       -DCMAKE_INSTALL_PREFIX=$PWD/../acts-install-v49-lcg110 -DACTS_BUILD_PLUGIN_JSON=ON \
       -DACTS_USE_SYSTEM_NLOHMANN_JSON=ON -DACTS_BUILD_EXAMPLES=ON -DACTS_BUILD_PYTHON_BINDINGS=ON
 ninja -C ../acts-build-lcg110 install
+
+# HPS-patched LCIO (once): branch hps-lcsim-compat of github.com/pbutti/LCIO
+# (= v02-23-02 + patches/lcio-v02-23-02-lcsim-v3-compat.patch)
+git clone --branch hps-lcsim-compat https://github.com/pbutti/LCIO ../LCIO
+cmake -S ../LCIO -B ../LCIO/build-lcg110 -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_STANDARD=20 \
+      -DCMAKE_INSTALL_PREFIX=$PWD/../LCIO/install-lcg110 -DBUILD_ROOTDICT=ON -DBUILD_LCIO_EXAMPLES=ON -DINSTALL_JAR=OFF
+ninja -C ../LCIO/build-lcg110 install
 
 # hps-acts
 source env.sh
